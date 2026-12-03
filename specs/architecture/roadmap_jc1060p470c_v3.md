@@ -125,6 +125,7 @@
 1. **Periféricos:**
    - MicroSD (montaje FatFS/exFAT vía SDMMC).
    - Audio (reproducción y grabación I2S/códec + amplificador PA).
+     - **Mapeo verificado para `JC1060P470C` rev v3.2 (variante `_Y`):** `I2S_NUM_0`, `MCLK=13`, `BCLK=12`, `WS=10`, `DOUT=9`, `DIN=48` (micrófono ADC), `PA=11` (enable NS4150, activo alto; `GPIO 20` corresponde a USB D+ en `_Y`), códec `ES8311` en `0x30` (8-bit) / `0x18` (7-bit) sobre `I2C1` (`SDA=7`, `SCL=8`).
    - Coprocesador ESP32-C6 (`esp_hosted` SDIO: Wi-Fi scan/STA/AP y BLE).
    - USB Host High-Speed OTG (teclado HID / dispositivos CDC).
 2. **Ajustes en `core/` para landscape nativo `1024×600`:**

@@ -45,7 +45,7 @@
     },
     "audio_i2s": {
       "codec": "es8311",
-      "i2s_port": 1,
+      "i2s_port": 0,
       "i2c_port": 1,
       "codec_addr": "0x30",
       "has_mclk": true,
@@ -54,8 +54,8 @@
         "bclk": 12,
         "ws": 10,
         "dout": 9,
-        "din": 11,
-        "pa": 20
+        "din": 48,
+        "pa": 11
       }
     },
     "sdmmc": {

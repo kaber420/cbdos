@@ -41,8 +41,9 @@ private:
     AudioHAL(const AudioHAL&) = delete;
     AudioHAL& operator=(const AudioHAL&) = delete;
 
-    esp_codec_dev_handle_t playDevHandle = nullptr;
-    esp_codec_dev_handle_t recordDevHandle = nullptr;
+    esp_codec_dev_handle_t codecDevHandle = nullptr;
+    bool hasInput = false;
+    float currentMicGainDb = 30.0f;
     
     uint8_t currentVolume = 70;
     bool muted = false;
