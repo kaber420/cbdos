@@ -366,10 +366,7 @@ public:
     }
 
     std::string getSubnetMask() const override {
-        esp_netif_t* netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
-        if (netif == nullptr) {
-            netif = esp_netif_next(nullptr);
-        }
+        esp_netif_t* netif = getActiveIpNetif();
         if (netif != nullptr) {
             esp_netif_ip_info_t info;
             std::memset(&info, 0, sizeof(info));
@@ -502,10 +499,7 @@ public:
     }
 
     std::string getGatewayIp() const override {
-        esp_netif_t* netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
-        if (netif == nullptr) {
-            netif = esp_netif_next(nullptr);
-        }
+        esp_netif_t* netif = getActiveIpNetif();
         if (netif != nullptr) {
             esp_netif_ip_info_t info;
             std::memset(&info, 0, sizeof(info));
@@ -727,6 +721,31 @@ public:
             title.resize(256u);
         }
         return title;
+    }
+
+private:
+    static esp_netif_t* getActiveIpNetif() {
+        const char* keys[] = {"ETH_DEF", "WIFI_STA_DEF"};
+        for (const char* key : keys) {
+            esp_netif_t* netif = esp_netif_get_handle_from_ifkey(key);
+            if (netif != nullptr) {
+                esp_netif_ip_info_t info;
+                std::memset(&info, 0, sizeof(info));
+                if (esp_netif_get_ip_info(netif, &info) == ESP_OK && info.ip.addr != 0) {
+                    return netif;
+                }
+            }
+        }
+        esp_netif_t* netif = esp_netif_next(nullptr);
+        while (netif != nullptr) {
+            esp_netif_ip_info_t info;
+            std::memset(&info, 0, sizeof(info));
+            if (esp_netif_get_ip_info(netif, &info) == ESP_OK && info.ip.addr != 0) {
+                return netif;
+            }
+            netif = esp_netif_next(netif);
+        }
+        return nullptr;
     }
 };
 

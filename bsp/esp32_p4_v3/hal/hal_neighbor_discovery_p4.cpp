@@ -1,4 +1,5 @@
 #include "cbdos/neighbor_discovery.hpp"
+#include "cbdos/network.hpp"
 #include <esp_log.h>
 #include <esp_netif.h>
 
@@ -19,13 +20,7 @@ namespace {
 class NeighborDiscoveryBackendP4 : public network::INeighborDiscoveryBackend {
 public:
     bool isNetworkConnected() const override {
-        esp_netif_t* netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
-        if (!netif) {
-            netif = esp_netif_next(nullptr);
-        }
-        if (!netif) return false;
-        esp_netif_ip_info_t ip;
-        return (esp_netif_get_ip_info(netif, &ip) == ESP_OK && ip.ip.addr != 0);
+        return cbdos::network::isConnected();
     }
 
     bool scanUbiquiti(uint32_t timeoutMs, network::OnNeighborDiscoveredCb onDevice) override {

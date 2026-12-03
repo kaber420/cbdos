@@ -84,9 +84,26 @@
         "handshake": -1
       }
     },
+    "ethernet": {
+      "phy": "ip101",
+      "interface": "rmii",
+      "phy_addr": -1,
+      "pins": {
+        "mdc": 31,
+        "mdio": 52,
+        "rst": 51,
+        "clk": 50,
+        "tx_en": 49,
+        "txd0": 34,
+        "txd1": 35,
+        "crs_dv": 28,
+        "rxd0": 29,
+        "rxd1": 30
+      }
+    },
     "system_buttons": {
       "pins": {
-        "boot": 35
+        "boot": -1
       }
     }
   },

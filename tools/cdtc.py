@@ -169,6 +169,24 @@ def main():
     buttons = devices.get("system_buttons", {}).get("pins", {})
     bat_adc = battery.get("bat_adc", -1)
     btn_boot = buttons.get("boot", -1)
+
+    # Ethernet
+    has_ethernet = "ethernet" in devices
+    eth = devices.get("ethernet", {})
+    eth_phy = eth.get("phy", "none") if has_ethernet else "none"
+    eth_iface = eth.get("interface", "rmii") if has_ethernet else "none"
+    eth_phy_addr = eth.get("phy_addr", -1) if has_ethernet else -1
+    eth_pins = eth.get("pins", {}) if has_ethernet else {}
+    eth_mdc = eth_pins.get("mdc", -1)
+    eth_mdio = eth_pins.get("mdio", -1)
+    eth_rst = eth_pins.get("rst", -1)
+    eth_clk = eth_pins.get("clk", -1)
+    eth_tx_en = eth_pins.get("tx_en", -1)
+    eth_txd0 = eth_pins.get("txd0", -1)
+    eth_txd1 = eth_pins.get("txd1", -1)
+    eth_crs_dv = eth_pins.get("crs_dv", -1)
+    eth_rxd0 = eth_pins.get("rxd0", -1)
+    eth_rxd1 = eth_pins.get("rxd1", -1)
     
     # Generacion del Header C++
     header_content = f"""// AUTO-GENERATED FILE. DO NOT EDIT.
@@ -318,6 +336,24 @@ namespace sensors {{
 // 9. Botones Fisicos
 namespace buttons {{
     constexpr int PIN_BOOT = {btn_boot};
+}}
+
+// 10. Ethernet (RMII / SPI)
+namespace ethernet {{
+    constexpr bool HAS_ETHERNET = {'true' if has_ethernet else 'false'};
+    constexpr const char* PHY = "{eth_phy}";
+    constexpr const char* INTERFACE = "{eth_iface}";
+    constexpr int PHY_ADDR = {eth_phy_addr};
+    constexpr int PIN_MDC = {eth_mdc};
+    constexpr int PIN_MDIO = {eth_mdio};
+    constexpr int PIN_RST = {eth_rst};
+    constexpr int PIN_CLK = {eth_clk};
+    constexpr int PIN_TX_EN = {eth_tx_en};
+    constexpr int PIN_TXD0 = {eth_txd0};
+    constexpr int PIN_TXD1 = {eth_txd1};
+    constexpr int PIN_CRS_DV = {eth_crs_dv};
+    constexpr int PIN_RXD0 = {eth_rxd0};
+    constexpr int PIN_RXD1 = {eth_rxd1};
 }}
 
 }} // namespace board

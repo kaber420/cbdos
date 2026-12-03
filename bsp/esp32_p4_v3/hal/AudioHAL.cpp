@@ -124,6 +124,7 @@ esp_err_t AudioHAL::init(uint32_t sampleRate) {
     es8311_cfg.master_mode = false;
     es8311_cfg.use_mclk = cbdos::board::audio::HAS_MCLK;
     es8311_cfg.digital_mic = false;
+    es8311_cfg.no_dac_ref = true;
     es8311_cfg.mclk_div = 256;
     es8311_cfg.hw_gain.pa_voltage = 5.0f;
     es8311_cfg.hw_gain.codec_dac_voltage = 3.3f;
@@ -307,6 +308,13 @@ esp_err_t AudioHAL::readAudio(void* dest, size_t size, size_t* bytesRead, uint32
     (void)timeoutMs;
     if (!codecDevHandle || !hasInput || !dest || size == 0) return ESP_ERR_INVALID_STATE;
     int ret = esp_codec_dev_read(codecDevHandle, dest, size);
+    if (ret == ESP_CODEC_DEV_OK) {
+        int16_t* samples = static_cast<int16_t*>(dest);
+        const size_t frames = size / (2 * sizeof(int16_t));
+        for (size_t i = 0; i < frames; ++i) {
+            samples[2 * i + 1] = samples[2 * i];
+        }
+    }
     if (bytesRead) {
         *bytesRead = (ret == ESP_CODEC_DEV_OK) ? size : 0;
     }

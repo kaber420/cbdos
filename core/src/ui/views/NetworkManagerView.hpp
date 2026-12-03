@@ -17,19 +17,28 @@ public:
     ~NetworkManagerView() override;
 
     bool onCreate(lv_obj_t* parent) override;
+    void onUpdate() override;
     void onDestroy() override;
 
 private:
+    void buildSlotEthernet(lv_obj_t* parent);
     void buildSlot0Radio(lv_obj_t* parent);
     void buildSlotBle(lv_obj_t* parent);
     void buildSlot1Backpack(lv_obj_t* parent);
     void buildSlot2Usb(lv_obj_t* parent);
 
     void updateModeVisibility();
+    void refreshEthernetUi();
+    void showEthStaticDialog();
     void refreshBleUi();
     void refreshWifiListUi();
     void refreshSweepListUi();
     void checkBackpackHotPlug();
+
+    // Ethernet Callbacks
+    static void ethPowerSwCb(lv_event_t* e);
+    static void ethModeSelectCb(lv_event_t* e);
+    static void ethConfigIpBtnCb(lv_event_t* e);
 
     // Callbacks
     static void radioPowerSwCb(lv_event_t* e);
@@ -48,6 +57,17 @@ private:
     static NetworkManagerView* s_instance;
     static cbdos::radio::RadioConfig s_radioCfg;
     static WiFiConfig s_wifiCfg;
+    static EthernetConfig s_ethCfg;
+
+    uint32_t m_lastNetSeq = 0;
+
+    // Ethernet Widgets
+    lv_obj_t* m_cardEthernet = nullptr;
+    lv_obj_t* m_swEthPower = nullptr;
+    lv_obj_t* m_lblEthStatus = nullptr;
+    lv_obj_t* m_boxEthControls = nullptr;
+    lv_obj_t* m_ddEthMode = nullptr;
+    lv_obj_t* m_btnEthConfigIp = nullptr;
 
     // Slot 0 Widgets
     lv_obj_t* m_swPower = nullptr;

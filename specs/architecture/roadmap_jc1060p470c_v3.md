@@ -127,6 +127,7 @@
    - Audio (reproducción y grabación I2S/códec + amplificador PA).
      - **Mapeo verificado para `JC1060P470C` rev v3.2 (variante `_Y`):** `I2S_NUM_0`, `MCLK=13`, `BCLK=12`, `WS=10`, `DOUT=9`, `DIN=48` (micrófono ADC), `PA=11` (enable NS4150, activo alto; `GPIO 20` corresponde a USB D+ en `_Y`), códec `ES8311` en `0x30` (8-bit) / `0x18` (7-bit) sobre `I2C1` (`SDA=7`, `SCL=8`).
    - Coprocesador ESP32-C6 (`esp_hosted` SDIO: Wi-Fi scan/STA/AP y BLE).
+   - Ethernet RJ45 (`IP101` RMII PHY): `MDC=31`, `MDIO=52`, `RST=51`, `CLK=50` (`EMAC_CLK_EXT_IN`), `TX_EN=49`, `TXD0=34`, `TXD1=35`, `CRS_DV=28`, `RXD0=29`, `RXD1=30`, `PHY_ADDR=-1`. Integrado detrás de `cbdos::network` (`P4NetworkAdapter`, `route_prio=150`, arranque asíncrono Offline-First y persistencia NVS `cbdos_eth`).
    - USB Host High-Speed OTG (teclado HID / dispositivos CDC).
 2. **Ajustes en `core/` para landscape nativo `1024×600`:**
    - Revisar constantes residuales (ej. `WALLPAPER_HEIGHT = 480` en `core/src/ui/WallpaperManager.cpp`).

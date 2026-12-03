@@ -23,6 +23,7 @@ using cbdos::lang::StrId;
 NetworkManagerView* NetworkManagerView::s_instance = nullptr;
 cbdos::radio::RadioConfig NetworkManagerView::s_radioCfg;
 WiFiConfig NetworkManagerView::s_wifiCfg;
+EthernetConfig NetworkManagerView::s_ethCfg;
 static std::vector<cbdos::radio::WifiApInfo> s_scannedAps;
 static std::vector<cbdos::radio::DiscoveredNode> s_sweepNodes;
 
@@ -31,6 +32,7 @@ NetworkManagerView::NetworkManagerView()
     s_instance = this;
     ConfigManager::getInstance().loadRadio(s_radioCfg);
     ConfigManager::getInstance().loadWiFi(s_wifiCfg);
+    ConfigManager::getInstance().loadEthernet(s_ethCfg);
 }
 
 NetworkManagerView::~NetworkManagerView() {
@@ -58,14 +60,312 @@ bool NetworkManagerView::onCreate(lv_obj_t* parent) {
     lv_obj_set_style_border_width(m_container, 0, 0);
     lv_obj_set_scrollbar_mode(m_container, LV_SCROLLBAR_MODE_AUTO);
 
+    if (cbdos::network::hasEthernet()) {
+        buildSlotEthernet(m_container);
+    }
     buildSlot0Radio(m_container);
     buildSlotBle(m_container);
     buildSlot1Backpack(m_container);
     buildSlot2Usb(m_container);
 
+    m_lastNetSeq = cbdos::network::getStateSequence();
     updateModeVisibility();
 
     return true;
+}
+
+void NetworkManagerView::onUpdate() {
+    uint32_t seq = cbdos::network::getStateSequence();
+    if (seq != m_lastNetSeq) {
+        m_lastNetSeq = seq;
+        refreshEthernetUi();
+    }
+}
+
+void NetworkManagerView::buildSlotEthernet(lv_obj_t* parent) {
+    m_cardEthernet = lv_obj_create(parent);
+    lv_obj_set_width(m_cardEthernet, lv_pct(100));
+    lv_obj_set_height(m_cardEthernet, LV_SIZE_CONTENT);
+    DefaultTheme::applyRaisedCard(m_cardEthernet, 14);
+    lv_obj_set_flex_flow(m_cardEthernet, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(m_cardEthernet, 12, 0);
+    lv_obj_set_style_pad_row(m_cardEthernet, 8, 0);
+
+    lv_obj_t* headerRow = lv_obj_create(m_cardEthernet);
+    lv_obj_set_size(headerRow, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(headerRow, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(headerRow, 0, 0);
+    lv_obj_set_style_pad_all(headerRow, 0, 0);
+    lv_obj_set_flex_flow(headerRow, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(headerRow, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+    lv_obj_t* lblTitle = lv_label_create(headerRow);
+    lv_label_set_text(lblTitle, LV_SYMBOL_LOOP " Ethernet RJ45 (10/100 RMII)");
+    lv_obj_set_style_text_color(lblTitle, lv_color_white(), 0);
+    lv_obj_set_style_text_font(lblTitle, &lv_font_montserrat_14, 0);
+
+    m_swEthPower = lv_switch_create(headerRow);
+    auto ethInfo = cbdos::network::getEthernetInfo();
+    if (s_ethCfg.enabled || ethInfo.enabled) {
+        lv_obj_add_state(m_swEthPower, LV_STATE_CHECKED);
+    }
+    lv_obj_add_event_cb(m_swEthPower, ethPowerSwCb, LV_EVENT_VALUE_CHANGED, this);
+
+    m_lblEthStatus = lv_label_create(m_cardEthernet);
+    lv_obj_set_width(m_lblEthStatus, LV_PCT(100));
+    lv_obj_set_style_text_font(m_lblEthStatus, &lv_font_montserrat_12, 0);
+
+    m_boxEthControls = lv_obj_create(m_cardEthernet);
+    lv_obj_set_size(m_boxEthControls, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(m_boxEthControls, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(m_boxEthControls, 0, 0);
+    lv_obj_set_style_pad_all(m_boxEthControls, 0, 0);
+    lv_obj_set_flex_flow(m_boxEthControls, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(m_boxEthControls, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+    m_ddEthMode = lv_dropdown_create(m_boxEthControls);
+    lv_dropdown_set_options(m_ddEthMode, "DHCP Automatico\nIP Estatica");
+    lv_dropdown_set_selected(m_ddEthMode, s_ethCfg.useStaticIp ? 1 : 0);
+    lv_obj_set_width(m_ddEthMode, LV_PCT(58));
+    lv_obj_add_event_cb(m_ddEthMode, ethModeSelectCb, LV_EVENT_VALUE_CHANGED, this);
+
+    m_btnEthConfigIp = lv_button_create(m_boxEthControls);
+    lv_obj_set_size(m_btnEthConfigIp, LV_PCT(38), 36);
+    lv_obj_set_style_bg_color(m_btnEthConfigIp, lv_color_hex(0x005577), 0);
+    lv_obj_set_style_border_color(m_btnEthConfigIp, lv_color_hex(0x00E5FF), 0);
+    lv_obj_set_style_border_width(m_btnEthConfigIp, 1, 0);
+    lv_obj_add_event_cb(m_btnEthConfigIp, ethConfigIpBtnCb, LV_EVENT_CLICKED, this);
+    lv_obj_t* lblBtnIp = lv_label_create(m_btnEthConfigIp);
+    lv_label_set_text(lblBtnIp, "Ajustar IP...");
+    lv_obj_set_style_text_color(lblBtnIp, lv_color_white(), 0);
+    lv_obj_center(lblBtnIp);
+
+    refreshEthernetUi();
+}
+
+void NetworkManagerView::refreshEthernetUi() {
+    if (!m_cardEthernet || !lv_obj_is_valid(m_cardEthernet)) return;
+    auto eth = cbdos::network::getEthernetInfo();
+
+    if (m_swEthPower && lv_obj_is_valid(m_swEthPower)) {
+        if (eth.enabled || s_ethCfg.enabled) {
+            lv_obj_add_state(m_swEthPower, LV_STATE_CHECKED);
+        } else {
+            lv_obj_remove_state(m_swEthPower, LV_STATE_CHECKED);
+        }
+    }
+
+    if (m_lblEthStatus && lv_obj_is_valid(m_lblEthStatus)) {
+        if (!eth.enabled) {
+            lv_label_set_text(m_lblEthStatus, "Desactivado (Offline)");
+            lv_obj_set_style_text_color(m_lblEthStatus, lv_color_hex(0x64748B), 0);
+        } else if (!eth.linkUp) {
+            lv_label_set_text(m_lblEthStatus, "Activo - Sin cable RJ45 detectado");
+            lv_obj_set_style_text_color(m_lblEthStatus, lv_color_hex(0xF59E0B), 0);
+        } else if (eth.status != cbdos::network::NetStatus::Connected) {
+            lv_label_set_text(m_lblEthStatus, "Enlace 100M activo - Obteniendo IP (DHCP)...");
+            lv_obj_set_style_text_color(m_lblEthStatus, lv_color_hex(0x38BDF8), 0);
+        } else {
+            char buf[192];
+            snprintf(buf, sizeof(buf),
+                     "Conectado (%s)\nIP: %s  |  Mask: %s\nGW: %s  |  MAC: %s",
+                     s_ethCfg.useStaticIp ? "Estatica" : "DHCP",
+                     eth.ip.c_str(), eth.subnet.c_str(),
+                     eth.gateway.c_str(), eth.mac.c_str());
+            lv_label_set_text(m_lblEthStatus, buf);
+            lv_obj_set_style_text_color(m_lblEthStatus, lv_color_hex(0x10B981), 0);
+        }
+    }
+
+    if (m_boxEthControls && lv_obj_is_valid(m_boxEthControls)) {
+        if (s_ethCfg.enabled || eth.enabled) {
+            lv_obj_remove_flag(m_boxEthControls, LV_OBJ_FLAG_HIDDEN);
+        } else {
+            lv_obj_add_flag(m_boxEthControls, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+
+    if (m_btnEthConfigIp && lv_obj_is_valid(m_btnEthConfigIp)) {
+        if (s_ethCfg.useStaticIp) {
+            lv_obj_remove_flag(m_btnEthConfigIp, LV_OBJ_FLAG_HIDDEN);
+        } else {
+            lv_obj_add_flag(m_btnEthConfigIp, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+}
+
+void NetworkManagerView::ethPowerSwCb(lv_event_t* e) {
+    auto* view = static_cast<NetworkManagerView*>(lv_event_get_user_data(e));
+    if (!view || !view->m_swEthPower) return;
+
+    bool checked = lv_obj_has_state(view->m_swEthPower, LV_STATE_CHECKED);
+    s_ethCfg.enabled = checked;
+    ConfigManager::getInstance().saveEthernet(s_ethCfg);
+
+    if (checked) {
+        if (s_ethCfg.useStaticIp && !s_ethCfg.staticIp.empty()) {
+            cbdos::network::configureEthernetStatic(
+                s_ethCfg.staticIp.c_str(),
+                s_ethCfg.gateway.c_str(),
+                s_ethCfg.subnet.empty() ? "255.255.255.0" : s_ethCfg.subnet.c_str(),
+                s_ethCfg.dns1.c_str()
+            );
+        } else {
+            cbdos::network::configureEthernetDhcp();
+        }
+    }
+
+    if (!cbdos::network::setEthernetEnabled(checked)) {
+        s_ethCfg.enabled = false;
+        ConfigManager::getInstance().saveEthernet(s_ethCfg);
+        lv_obj_remove_state(view->m_swEthPower, LV_STATE_CHECKED);
+        UIManager::showToast("Error inicializando Ethernet");
+    } else {
+        UIManager::showToast(checked ? "Ethernet RJ45 activado" : "Ethernet RJ45 desactivado");
+    }
+    view->refreshEthernetUi();
+    UIManager::getInstance().getHeaderBar().update();
+}
+
+void NetworkManagerView::ethModeSelectCb(lv_event_t* e) {
+    auto* view = static_cast<NetworkManagerView*>(lv_event_get_user_data(e));
+    if (!view || !view->m_ddEthMode) return;
+
+    uint16_t sel = lv_dropdown_get_selected(view->m_ddEthMode);
+    bool wantStatic = (sel == 1);
+    s_ethCfg.useStaticIp = wantStatic;
+    ConfigManager::getInstance().saveEthernet(s_ethCfg);
+
+    if (!wantStatic) {
+        cbdos::network::configureEthernetDhcp();
+        UIManager::showToast("Ethernet: DHCP automatico");
+    } else if (!s_ethCfg.staticIp.empty()) {
+        cbdos::network::configureEthernetStatic(
+            s_ethCfg.staticIp.c_str(),
+            s_ethCfg.gateway.c_str(),
+            s_ethCfg.subnet.empty() ? "255.255.255.0" : s_ethCfg.subnet.c_str(),
+            s_ethCfg.dns1.c_str()
+        );
+        UIManager::showToast("Ethernet: IP estatica aplicada");
+    } else {
+        view->showEthStaticDialog();
+    }
+    view->refreshEthernetUi();
+}
+
+void NetworkManagerView::ethConfigIpBtnCb(lv_event_t* e) {
+    auto* view = static_cast<NetworkManagerView*>(lv_event_get_user_data(e));
+    if (view) {
+        view->showEthStaticDialog();
+    }
+}
+
+void NetworkManagerView::showEthStaticDialog() {
+    lv_obj_t* modal = lv_obj_create(lv_screen_active());
+    lv_obj_set_size(modal, LV_PCT(86), LV_SIZE_CONTENT);
+    lv_obj_center(modal);
+    lv_obj_set_style_bg_color(modal, lv_color_hex(0x0F172A), 0);
+    lv_obj_set_style_border_color(modal, lv_color_hex(0x00E5FF), 0);
+    lv_obj_set_style_border_width(modal, 2, 0);
+    lv_obj_set_style_radius(modal, 12, 0);
+    lv_obj_set_style_pad_all(modal, 12, 0);
+    lv_obj_set_flex_flow(modal, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(modal, 8, 0);
+
+    lv_obj_t* lblTitle = lv_label_create(modal);
+    lv_label_set_text(lblTitle, "Configurar IP Estatica (Ethernet)");
+    lv_obj_set_style_text_color(lblTitle, lv_color_hex(0x00E5FF), 0);
+    lv_obj_set_style_text_font(lblTitle, &lv_font_montserrat_14, 0);
+
+    auto makeField = [modal](const char* ph, const std::string& val) {
+        lv_obj_t* ta = lv_textarea_create(modal);
+        lv_obj_set_size(ta, LV_PCT(100), 36);
+        lv_textarea_set_placeholder_text(ta, ph);
+        lv_textarea_set_one_line(ta, true);
+        if (!val.empty()) {
+            lv_textarea_set_text(ta, val.c_str());
+        }
+        lv_obj_add_event_cb(ta, [](lv_event_t* ev) {
+            UIManager::attachKeyboard((lv_obj_t*)lv_event_get_target(ev));
+        }, LV_EVENT_FOCUSED, nullptr);
+        return ta;
+    };
+
+    lv_obj_t* taIp = makeField("IP (ej. 192.168.1.25)",
+                               s_ethCfg.staticIp.empty() ? "192.168.1.25" : s_ethCfg.staticIp);
+    lv_obj_t* taMask = makeField("Mascara (ej. 255.255.255.0)",
+                                 s_ethCfg.subnet.empty() ? "255.255.255.0" : s_ethCfg.subnet);
+    lv_obj_t* taGw = makeField("Gateway (ej. 192.168.1.1)",
+                               s_ethCfg.gateway.empty() ? "192.168.1.1" : s_ethCfg.gateway);
+    lv_obj_t* taDns = makeField("DNS (ej. 8.8.8.8)",
+                                s_ethCfg.dns1.empty() ? "8.8.8.8" : s_ethCfg.dns1);
+
+    lv_obj_t* btnRow = lv_obj_create(modal);
+    lv_obj_set_size(btnRow, LV_PCT(100), 40);
+    lv_obj_set_style_bg_opa(btnRow, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(btnRow, 0, 0);
+    lv_obj_set_style_pad_all(btnRow, 0, 0);
+    lv_obj_set_flex_flow(btnRow, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(btnRow, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+    lv_obj_t* btnCancel = lv_button_create(btnRow);
+    lv_obj_set_size(btnCancel, LV_PCT(46), 36);
+    lv_obj_set_style_bg_color(btnCancel, lv_color_hex(0x334155), 0);
+    lv_obj_t* lblC = lv_label_create(btnCancel);
+    lv_label_set_text(lblC, tr(StrId::STR_ST_CANCEL));
+    lv_obj_center(lblC);
+    lv_obj_add_event_cb(btnCancel, [](lv_event_t* ev) {
+        lv_obj_t* m = (lv_obj_t*)lv_event_get_user_data(ev);
+        UIManager::closeKeyboard();
+        lv_obj_delete(m);
+    }, LV_EVENT_CLICKED, modal);
+
+    struct EthStaticCtx {
+        NetworkManagerView* view;
+        lv_obj_t* modal;
+        lv_obj_t* taIp;
+        lv_obj_t* taMask;
+        lv_obj_t* taGw;
+        lv_obj_t* taDns;
+    };
+    auto* ctx = new EthStaticCtx{this, modal, taIp, taMask, taGw, taDns};
+
+    lv_obj_t* btnSave = lv_button_create(btnRow);
+    lv_obj_set_size(btnSave, LV_PCT(48), 36);
+    lv_obj_set_style_bg_color(btnSave, lv_color_hex(0x00E5FF), 0);
+    lv_obj_t* lblS = lv_label_create(btnSave);
+    lv_label_set_text(lblS, "Guardar");
+    lv_obj_set_style_text_color(lblS, lv_color_black(), 0);
+    lv_obj_center(lblS);
+    lv_obj_add_event_cb(btnSave, [](lv_event_t* ev) {
+        auto* c = static_cast<EthStaticCtx*>(lv_event_get_user_data(ev));
+        if (!c) return;
+        const char* ip = lv_textarea_get_text(c->taIp);
+        const char* mask = lv_textarea_get_text(c->taMask);
+        const char* gw = lv_textarea_get_text(c->taGw);
+        const char* dns = lv_textarea_get_text(c->taDns);
+
+        s_ethCfg.useStaticIp = true;
+        s_ethCfg.staticIp = ip ? ip : "";
+        s_ethCfg.subnet = (mask && mask[0]) ? mask : "255.255.255.0";
+        s_ethCfg.gateway = gw ? gw : "";
+        s_ethCfg.dns1 = dns ? dns : "";
+        ConfigManager::getInstance().saveEthernet(s_ethCfg);
+
+        cbdos::network::configureEthernetStatic(
+            s_ethCfg.staticIp.c_str(),
+            s_ethCfg.gateway.c_str(),
+            s_ethCfg.subnet.c_str(),
+            s_ethCfg.dns1.c_str()
+        );
+        UIManager::showToast("IP estatica guardada");
+        UIManager::closeKeyboard();
+        lv_obj_delete(c->modal);
+        if (s_instance == c->view && c->view) {
+            c->view->refreshEthernetUi();
+        }
+        delete c;
+    }, LV_EVENT_CLICKED, ctx);
 }
 
 void NetworkManagerView::buildSlotBle(lv_obj_t* parent) {

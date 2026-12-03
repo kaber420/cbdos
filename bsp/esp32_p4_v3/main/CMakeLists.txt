@@ -92,6 +92,7 @@ idf_component_register(
         "spiffs"
         "vfs"
         "esp_wifi"
+        "esp_eth"
         "esp_netif"
         "esp_event"
         "driver"

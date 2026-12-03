@@ -6,6 +6,7 @@ static const char* TAG_CFG = "ConfigManager";
 
 static SystemConfig s_cachedSys;
 static WiFiConfig s_cachedWiFi;
+static EthernetConfig s_cachedEth;
 static LoRaConfig s_cachedLoRa;
 static FLRCConfig s_cachedFLRC;
 static TimeConfig s_cachedTime;
@@ -38,7 +39,7 @@ bool ConfigManager::clearLegacyConfig() {
 
 bool ConfigManager::clearAllNvs() {
     auto* backend = cbdos::persistence::getBackend();
-    const char* namespaces[] = {"cbdos_sys", "cbdos_wifi", "cbdos_radio", "cbdos_time", "cbdos_lora", "cbdos_flrc", "wifi", "tablehub"};
+    const char* namespaces[] = {"cbdos_sys", "cbdos_wifi", "cbdos_eth", "cbdos_radio", "cbdos_time", "cbdos_lora", "cbdos_flrc", "wifi", "tablehub"};
     if (backend) {
         for (const char* ns : namespaces) {
             if (backend->begin(ns, false)) {
@@ -49,6 +50,7 @@ bool ConfigManager::clearAllNvs() {
     }
     s_cachedSys = SystemConfig{};
     s_cachedWiFi = WiFiConfig{};
+    s_cachedEth = EthernetConfig{};
     s_cachedLoRa = LoRaConfig{};
     s_cachedFLRC = FLRCConfig{};
     s_cachedTime = TimeConfig{};
@@ -232,6 +234,41 @@ bool ConfigManager::saveWiFi(const WiFiConfig& cfg) {
         backend->setString("sub", cfg.subnet);
         backend->setString("dns1", cfg.dns1);
         backend->setString("dns2", cfg.dns2);
+        backend->end();
+        return true;
+    }
+    return false;
+}
+
+// ─── Ethernet Config ───
+bool ConfigManager::loadEthernet(EthernetConfig& cfg) {
+    auto* backend = cbdos::persistence::getBackend();
+    if (backend && backend->begin("cbdos_eth", true)) {
+        cfg.enabled = backend->getBool("enabled", false);
+        cfg.useStaticIp = backend->getBool("static", false);
+        cfg.staticIp = backend->getString("ip", "");
+        cfg.gateway = backend->getString("gw", "");
+        cfg.subnet = backend->getString("mask", "255.255.255.0");
+        if (cfg.subnet.empty()) cfg.subnet = "255.255.255.0";
+        cfg.dns1 = backend->getString("dns1", "");
+        backend->end();
+        s_cachedEth = cfg;
+        return true;
+    }
+    cfg = s_cachedEth;
+    return false;
+}
+
+bool ConfigManager::saveEthernet(const EthernetConfig& cfg) {
+    s_cachedEth = cfg;
+    auto* backend = cbdos::persistence::getBackend();
+    if (backend && backend->begin("cbdos_eth", false)) {
+        backend->setBool("enabled", cfg.enabled);
+        backend->setBool("static", cfg.useStaticIp);
+        backend->setString("ip", cfg.staticIp);
+        backend->setString("gw", cfg.gateway);
+        backend->setString("mask", cfg.subnet);
+        backend->setString("dns1", cfg.dns1);
         backend->end();
         return true;
     }

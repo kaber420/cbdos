@@ -97,9 +97,18 @@ bool WavRecorder::start(const char* filepath, const RecordConfig& cfg) {
     m_peakLevel = 0.0f;
     m_totalDataBytesWritten = 0;
 
+    IAudioSource* audioSrc = getAudioSource();
+    if (!audioSrc || !audioSrc->init(m_config)) {
+        CBD_LOG_E(TAG, "Fallo al inicializar fuente de audio (%lu Hz, %u ch)",
+                  (unsigned long)m_config.sampleRate, (unsigned)m_config.channels);
+        cbdos::rtos::unlockMutex(m_mutex);
+        return false;
+    }
+
     m_file = fopen(m_filePath.c_str(), "wb");
     if (!m_file) {
         CBD_LOG_E(TAG, "Error fopen wb en '%s'. Verificando si /sdcard esta montado...", m_filePath.c_str());
+        audioSrc->deinit();
         cbdos::rtos::unlockMutex(m_mutex);
         return false;
     }
@@ -109,6 +118,7 @@ bool WavRecorder::start(const char* filepath, const RecordConfig& cfg) {
         CBD_LOG_E(TAG, "Error escribiendo header WAV en '%s'", m_filePath.c_str());
         fclose(m_file);
         m_file = nullptr;
+        audioSrc->deinit();
         cbdos::rtos::unlockMutex(m_mutex);
         return false;
     }
@@ -130,6 +140,7 @@ bool WavRecorder::start(const char* filepath, const RecordConfig& cfg) {
         fclose(m_file);
         m_file = nullptr;
         m_isRecording = false;
+        audioSrc->deinit();
         cbdos::rtos::unlockMutex(m_mutex);
         return false;
     }
@@ -171,15 +182,21 @@ void WavRecorder::recordingTask(void* param) {
 void WavRecorder::runRecording() {
     const size_t CHUNK_SAMPLES = 512;
     const size_t bytesPerSample = (m_config.bitsPerSample / 8);
-    const size_t chunkBytes = CHUNK_SAMPLES * m_config.channels * bytesPerSample;
+    const bool compactStereoToMono = (m_config.channels == 1 && m_config.bitsPerSample == 16);
+    const size_t readChunkBytes = compactStereoToMono
+        ? (CHUNK_SAMPLES * 2 * sizeof(int16_t))
+        : (CHUNK_SAMPLES * m_config.channels * bytesPerSample);
 
     // Búfer DMA / PSRAM para leer del micrófono
-    uint8_t* pcmBuffer = (uint8_t*)malloc(chunkBytes);
+    uint8_t* pcmBuffer = (uint8_t*)malloc(readChunkBytes);
     if (!pcmBuffer) {
         CBD_LOG_E(TAG, "No hay memoria para buffer de grabación");
         if (m_file) {
             fclose(m_file);
             m_file = nullptr;
+        }
+        if (IAudioSource* audioSrc = getAudioSource()) {
+            audioSrc->deinit();
         }
         return;
     }
@@ -194,8 +211,20 @@ void WavRecorder::runRecording() {
         }
 
         // Leer datos crudos desde el HAL (I2S / Códec ES8311)
-        size_t bytesRead = readAudio(pcmBuffer, chunkBytes, 100);
+        size_t bytesRead = readAudio(pcmBuffer, readChunkBytes, 100);
         if (bytesRead > 0 && m_file) {
+            if (compactStereoToMono) {
+                int16_t* samples = reinterpret_cast<int16_t*>(pcmBuffer);
+                const size_t frames = bytesRead / (2 * sizeof(int16_t));
+                if (frames == 0) {
+                    continue;
+                }
+                for (size_t i = 0; i < frames; ++i) {
+                    samples[i] = samples[2 * i];
+                }
+                bytesRead = frames * sizeof(int16_t);
+            }
+
             // Calcular nivel de pico para el vúmetro UI
             int16_t* samples = (int16_t*)pcmBuffer;
             size_t numSamples = bytesRead / sizeof(int16_t);
@@ -230,6 +259,9 @@ void WavRecorder::runRecording() {
     }
 
     free(pcmBuffer);
+    if (IAudioSource* audioSrc = getAudioSource()) {
+        audioSrc->deinit();
+    }
     m_peakLevel = 0.0f;
 }
 

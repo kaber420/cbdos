@@ -45,6 +45,7 @@ private:
     lv_obj_t* m_labelTitle;
     lv_obj_t* m_btnBack;
     lv_obj_t* m_labelClock;
+    lv_obj_t* m_labelEthernet;
     lv_obj_t* m_labelWifi;
     lv_obj_t* m_labelBluetooth;
     lv_obj_t* m_labelKeyboard;

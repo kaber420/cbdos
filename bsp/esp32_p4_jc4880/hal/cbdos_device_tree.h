@@ -147,5 +147,23 @@ namespace buttons {
     constexpr int PIN_BOOT = 35;
 }
 
+// 10. Ethernet (RMII / SPI)
+namespace ethernet {
+    constexpr bool HAS_ETHERNET = false;
+    constexpr const char* PHY = "none";
+    constexpr const char* INTERFACE = "none";
+    constexpr int PHY_ADDR = -1;
+    constexpr int PIN_MDC = -1;
+    constexpr int PIN_MDIO = -1;
+    constexpr int PIN_RST = -1;
+    constexpr int PIN_CLK = -1;
+    constexpr int PIN_TX_EN = -1;
+    constexpr int PIN_TXD0 = -1;
+    constexpr int PIN_TXD1 = -1;
+    constexpr int PIN_CRS_DV = -1;
+    constexpr int PIN_RXD0 = -1;
+    constexpr int PIN_RXD1 = -1;
+}
+
 } // namespace board
 } // namespace cbdos

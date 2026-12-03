@@ -176,7 +176,23 @@ extern "C" void app_main(void) {
         LVGL_Port::getInstance().unlock();
     }
 
-    // 7. Autoconexión Wi-Fi en segundo plano si estaba activo
+    // 7. Autoconexión Ethernet / Wi-Fi según NVS (Offline-First si están apagados)
+    EthernetConfig ethCfg;
+    ConfigManager::getInstance().loadEthernet(ethCfg);
+    if (cbdos::network::hasEthernet() && ethCfg.enabled) {
+        if (ethCfg.useStaticIp && !ethCfg.staticIp.empty()) {
+            cbdos::network::configureEthernetStatic(
+                ethCfg.staticIp.c_str(),
+                ethCfg.gateway.c_str(),
+                ethCfg.subnet.empty() ? "255.255.255.0" : ethCfg.subnet.c_str(),
+                ethCfg.dns1.c_str()
+            );
+        } else {
+            cbdos::network::configureEthernetDhcp();
+        }
+        cbdos::network::setEthernetEnabled(true);
+    }
+
     if (sysCfg.autoConnectWifi) {
         xTaskCreatePinnedToCore([](void*) {
             vTaskDelay(pdMS_TO_TICKS(1000));

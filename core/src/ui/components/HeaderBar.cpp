@@ -23,6 +23,7 @@ HeaderBar::HeaderBar()
       m_labelTitle(nullptr),
       m_btnBack(nullptr),
       m_labelClock(nullptr),
+      m_labelEthernet(nullptr),
       m_labelWifi(nullptr),
       m_labelBluetooth(nullptr),
       m_labelKeyboard(nullptr),
@@ -193,6 +194,13 @@ bool HeaderBar::init(lv_obj_t* parent) {
     lv_obj_set_style_text_font(m_labelBluetooth, &lv_font_montserrat_16, 0);
     lv_obj_set_style_pad_right(m_labelBluetooth, 8, 0);
     lv_obj_add_flag(m_labelBluetooth, LV_OBJ_FLAG_HIDDEN);
+
+    m_labelEthernet = lv_label_create(rightBox);
+    lv_label_set_text(m_labelEthernet, "ETH");
+    lv_obj_set_style_text_color(m_labelEthernet, lv_color_hex(0x64748B), 0);
+    lv_obj_set_style_text_font(m_labelEthernet, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_pad_right(m_labelEthernet, 8, 0);
+    lv_obj_add_flag(m_labelEthernet, LV_OBJ_FLAG_HIDDEN);
 
     m_labelWifi = lv_label_create(rightBox);
     lv_label_set_text(m_labelWifi, LV_SYMBOL_WIFI);
@@ -382,9 +390,25 @@ void HeaderBar::update() {
         }
     }
 
-    // 2. Actualizar WiFi
+    // 2. Actualizar Ethernet y WiFi
+    if (m_labelEthernet && lv_obj_is_valid(m_labelEthernet)) {
+        auto eth = cbdos::network::getEthernetInfo();
+        if (eth.supported && eth.enabled) {
+            lv_obj_remove_flag(m_labelEthernet, LV_OBJ_FLAG_HIDDEN);
+            uint32_t col = 0x64748B;
+            if (eth.status == cbdos::network::NetStatus::Connected) {
+                col = 0x10B981;
+            } else if (eth.linkUp) {
+                col = 0xF59E0B;
+            }
+            lv_obj_set_style_text_color(m_labelEthernet, lv_color_hex(col), 0);
+        } else {
+            lv_obj_add_flag(m_labelEthernet, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+
     if (m_labelWifi && lv_obj_is_valid(m_labelWifi)) {
-        bool connected = cbdos::network::isConnected();
+        bool connected = cbdos::network::isWifiConnected();
         lv_label_set_text(m_labelWifi, LV_SYMBOL_WIFI);
         lv_obj_set_style_text_color(m_labelWifi, lv_color_hex(connected ? 0x10B981 : 0x64748B), 0);
     }

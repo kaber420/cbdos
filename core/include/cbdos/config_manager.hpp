@@ -16,6 +16,15 @@ struct WiFiConfig {
     std::string dns2;
 };
 
+struct EthernetConfig {
+    bool enabled = false;
+    bool useStaticIp = false;
+    std::string staticIp;
+    std::string gateway;
+    std::string subnet = "255.255.255.0";
+    std::string dns1;
+};
+
 struct LoRaConfig {
     float frequency = 915.0f;
     int8_t txPower = 14;
@@ -97,6 +106,10 @@ public:
     // WiFi
     bool loadWiFi(WiFiConfig& cfg);
     bool saveWiFi(const WiFiConfig& cfg);
+
+    // Ethernet
+    bool loadEthernet(EthernetConfig& cfg);
+    bool saveEthernet(const EthernetConfig& cfg);
 
     // LoRa
     bool loadLoRa(LoRaConfig& cfg);

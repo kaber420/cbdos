@@ -57,7 +57,15 @@ public:
 class P4AudioSource : public cbdos::audio::IAudioSource {
 public:
     bool init(const cbdos::audio::RecordConfig& cfg) override {
-        AudioHAL::getInstance().setMicGain((float)cfg.micGainDb);
+        auto& hal = AudioHAL::getInstance();
+        if (!hal.isInitialized()) {
+            if (hal.init(cfg.sampleRate) != ESP_OK) {
+                return false;
+            }
+        } else if (hal.setSampleRate(cfg.sampleRate) != ESP_OK) {
+            return false;
+        }
+        hal.setMicGain((float)cfg.micGainDb);
         return true;
     }
 
