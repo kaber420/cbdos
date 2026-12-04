@@ -27,11 +27,14 @@ void RadioView::buildPlayerBar(lv_obj_t* parent) {
 
     // Columna izquierda: Icono + Textos (Nombre y Estado)
     lv_obj_t* leftCol = lv_obj_create(m_playerBar);
-    lv_obj_set_size(leftCol, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_height(leftCol, LV_SIZE_CONTENT);
+    lv_obj_set_flex_grow(leftCol, 1);
+    lv_obj_set_style_min_width(leftCol, 0, 0);
     lv_obj_set_flex_flow(leftCol, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(leftCol, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_all(leftCol, 0, 0);
     lv_obj_set_style_pad_column(leftCol, 8, 0);
+    lv_obj_set_style_pad_right(leftCol, 8, 0);
     lv_obj_set_style_bg_opa(leftCol, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(leftCol, 0, 0);
     DefaultTheme::disableScroll(leftCol);
@@ -42,8 +45,9 @@ void RadioView::buildPlayerBar(lv_obj_t* parent) {
     lv_obj_set_style_text_font(radioIcon, &lv_font_montserrat_24, 0);
 
     lv_obj_t* textCol = lv_obj_create(leftCol);
-    lv_obj_set_size(textCol, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_height(textCol, LV_SIZE_CONTENT);
     lv_obj_set_flex_grow(textCol, 1);
+    lv_obj_set_style_min_width(textCol, 0, 0);
     lv_obj_set_flex_flow(textCol, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(textCol, 0, 0);
     lv_obj_set_style_pad_row(textCol, 2, 0);
@@ -62,6 +66,8 @@ void RadioView::buildPlayerBar(lv_obj_t* parent) {
     lv_label_set_text(m_currentStatusLbl, s_isPlaying ? "Reproduciendo stream..." : "Detenido");
     lv_obj_set_style_text_color(m_currentStatusLbl, DefaultTheme::getMutedTextColor(), 0);
     lv_obj_set_style_text_font(m_currentStatusLbl, &lv_font_montserrat_12, 0);
+    lv_label_set_long_mode(m_currentStatusLbl, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(m_currentStatusLbl, lv_pct(100));
 
     // Botón Play / Pause circular
     m_playBtn = lv_button_create(m_playerBar);
