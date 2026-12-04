@@ -7,8 +7,145 @@
 #include "aacdec.h"
 #include <cstring>
 #include <algorithm>
+#include <atomic>
 
 static const char* TAG = "AudioPlayer";
+
+namespace {
+
+class PsramSpscRingBuffer {
+public:
+    explicit PsramSpscRingBuffer(size_t preferredCapacity) {
+        size_t cap = preferredCapacity;
+        m_buf = static_cast<uint8_t*>(cbdos::mem::alloc_psram(cap));
+        if (!m_buf && cap > 65536) {
+            cap = 65536;
+            m_buf = static_cast<uint8_t*>(cbdos::mem::alloc_psram(cap));
+        }
+        if (m_buf) {
+            m_capacity = cap;
+            m_mask = cap - 1;
+        }
+    }
+
+    ~PsramSpscRingBuffer() {
+        if (m_buf) {
+            cbdos::mem::free_mem(m_buf);
+            m_buf = nullptr;
+        }
+    }
+
+    PsramSpscRingBuffer(const PsramSpscRingBuffer&) = delete;
+    PsramSpscRingBuffer& operator=(const PsramSpscRingBuffer&) = delete;
+
+    bool valid() const { return m_buf != nullptr; }
+    size_t capacity() const { return m_capacity; }
+
+    size_t availableToRead() const {
+        return m_writePos.load(std::memory_order_acquire) - m_readPos.load(std::memory_order_relaxed);
+    }
+
+    size_t availableToWrite() const {
+        return m_capacity - (m_writePos.load(std::memory_order_relaxed) - m_readPos.load(std::memory_order_acquire));
+    }
+
+    size_t write(const uint8_t* src, size_t len) {
+        if (!m_buf || !src || len == 0) return 0;
+        const size_t w = m_writePos.load(std::memory_order_relaxed);
+        const size_t r = m_readPos.load(std::memory_order_acquire);
+        const size_t freeSpace = m_capacity - (w - r);
+        const size_t toWrite = (len < freeSpace) ? len : freeSpace;
+        if (toWrite == 0) return 0;
+
+        const size_t idx = w & m_mask;
+        const size_t first = std::min(toWrite, m_capacity - idx);
+        std::memcpy(m_buf + idx, src, first);
+        if (toWrite > first) {
+            std::memcpy(m_buf, src + first, toWrite - first);
+        }
+        m_writePos.store(w + toWrite, std::memory_order_release);
+        return toWrite;
+    }
+
+    size_t read(uint8_t* dst, size_t len) {
+        if (!m_buf || !dst || len == 0) return 0;
+        const size_t w = m_writePos.load(std::memory_order_acquire);
+        const size_t r = m_readPos.load(std::memory_order_relaxed);
+        const size_t avail = w - r;
+        const size_t toRead = (len < avail) ? len : avail;
+        if (toRead == 0) return 0;
+
+        const size_t idx = r & m_mask;
+        const size_t first = std::min(toRead, m_capacity - idx);
+        std::memcpy(dst, m_buf + idx, first);
+        if (toRead > first) {
+            std::memcpy(dst + first, m_buf, toRead - first);
+        }
+        m_readPos.store(r + toRead, std::memory_order_release);
+        return toRead;
+    }
+
+private:
+    uint8_t* m_buf = nullptr;
+    size_t m_capacity = 0;
+    size_t m_mask = 0;
+    std::atomic<size_t> m_writePos{0};
+    std::atomic<size_t> m_readPos{0};
+};
+
+struct StreamDownloadCtx {
+    cbdos::network::ISocketStream* client = nullptr;
+    PsramSpscRingBuffer* ring = nullptr;
+    volatile uint8_t* bufferPercentOut = nullptr;
+    std::atomic<bool> stopReader{false};
+    std::atomic<bool> eof{false};
+    std::atomic<bool> readerDone{false};
+};
+
+void streamReaderTaskFn(void* param) {
+    auto* ctx = static_cast<StreamDownloadCtx*>(param);
+    constexpr size_t kRxChunk = 4096;
+    uint8_t* rxChunk = static_cast<uint8_t*>(cbdos::mem::alloc_psram(kRxChunk));
+    if (!rxChunk) {
+        ctx->eof.store(true, std::memory_order_release);
+        ctx->readerDone.store(true, std::memory_order_release);
+        cbdos::rtos::deleteTask(nullptr);
+        return;
+    }
+
+    while (!ctx->stopReader.load(std::memory_order_relaxed)) {
+        const size_t used = ctx->ring->availableToRead();
+        if (ctx->bufferPercentOut) {
+            *ctx->bufferPercentOut = static_cast<uint8_t>(std::min<size_t>(100, (used * 100) / ctx->ring->capacity()));
+        }
+
+        const size_t freeSpace = ctx->ring->availableToWrite();
+        if (freeSpace < kRxChunk) {
+            cbdos::rtos::sleepMs(5);
+            continue;
+        }
+
+        const size_t want = std::min<size_t>(kRxChunk, freeSpace);
+        const int nRead = ctx->client->recv(rxChunk, want, 250);
+        if (nRead > 0) {
+            ctx->ring->write(rxChunk, static_cast<size_t>(nRead));
+        } else if (nRead == 0) {
+            if (!ctx->client->isConnected()) {
+                ctx->eof.store(true, std::memory_order_release);
+                break;
+            }
+        } else {
+            ctx->eof.store(true, std::memory_order_release);
+            break;
+        }
+    }
+
+    cbdos::mem::free_mem(rxChunk);
+    ctx->readerDone.store(true, std::memory_order_release);
+    cbdos::rtos::deleteTask(nullptr);
+}
+
+} // namespace
 
 namespace cbdos {
 namespace audio {
@@ -217,6 +354,7 @@ bool AudioPlayer::play(const char* filepath) {
     m_bytesProcessed = 0;
     m_currentSec = 0;
     m_totalTimeSec = 0;
+    m_bufferPercent = 100;
     m_isPlaying = true;
     m_isPaused = false;
     m_stopRequested = false;
@@ -265,6 +403,7 @@ bool AudioPlayer::playStream(const char* url) {
     m_bytesProcessed = 0;
     m_currentSec = 0;
     m_totalTimeSec = 0;
+    m_bufferPercent = 100;
     m_isPlaying = true;
     m_isPaused = false;
     m_stopRequested = false;
@@ -424,71 +563,90 @@ void AudioPlayer::runStreamPlayback() {
         return;
     }
 
-    const size_t IN_BUF_SIZE = 65536; // 64 KB de buffer en memoria (prueba doble)
-    uint8_t* inBuf = (uint8_t*)cbdos::mem::alloc_psram(IN_BUF_SIZE);
-    int16_t* pcmBuf = (int16_t*)cbdos::mem::alloc_psram(MAX_NCHAN * MAX_NGRAN * MAX_NSAMP * sizeof(int16_t) * 2);
+    PsramSpscRingBuffer ring(262144);
+    const size_t DECODE_BUF_SIZE = 16384;
+    uint8_t* decodeBuf = static_cast<uint8_t*>(cbdos::mem::alloc_psram(DECODE_BUF_SIZE));
+    int16_t* pcmBuf = static_cast<int16_t*>(cbdos::mem::alloc_psram(MAX_NCHAN * MAX_NGRAN * MAX_NSAMP * sizeof(int16_t) * 2));
 
-    if (!inBuf || !pcmBuf) {
-        CBD_LOG_E(TAG, "[Stream] Memoria insuficiente para buffers");
-        if (inBuf) cbdos::mem::free_mem(inBuf);
+    if (!ring.valid() || !decodeBuf || !pcmBuf) {
+        CBD_LOG_E(TAG, "[Stream] Memoria PSRAM insuficiente para RingBuffer/buffers");
+        if (decodeBuf) cbdos::mem::free_mem(decodeBuf);
         if (pcmBuf) cbdos::mem::free_mem(pcmBuf);
         MP3FreeDecoder(hMP3Decoder);
         client->close();
+        m_bufferPercent = 0;
         m_isPlaying = false;
         m_taskHandle = nullptr;
         return;
     }
 
-    int bytesLeft = 0;
-    uint8_t* readPtr = inBuf;
-    uint64_t totalSamplesDecoded = 0;
+    m_bufferPercent = 0;
+    StreamDownloadCtx dlCtx;
+    dlCtx.client = client.get();
+    dlCtx.ring = &ring;
+    dlCtx.bufferPercentOut = &m_bufferPercent;
+
+    cbdos::rtos::TaskHandle rxTask = cbdos::rtos::createTask(streamReaderTaskFn, "stream_net_rx", 8192, &dlCtx, 5, 0);
+    if (!rxTask) {
+        CBD_LOG_E(TAG, "[Stream] Fallo al crear tarea de descarga en red");
+        cbdos::mem::free_mem(decodeBuf);
+        cbdos::mem::free_mem(pcmBuf);
+        MP3FreeDecoder(hMP3Decoder);
+        client->close();
+        m_bufferPercent = 0;
+        m_isPlaying = false;
+        m_taskHandle = nullptr;
+        return;
+    }
 
     m_totalTimeSec = 0; // En streaming de radio la duración es infinita
 
-    // Pre-buffering: precargar ~32 KB (~250-300 ms de Wi-Fi) para evitar distorsión de arranque
-    const size_t PREBUFFER_TARGET = 32768; // 32 KB
-    while (!m_stopRequested && bytesLeft < (int)PREBUFFER_TARGET) {
-        size_t toRead = PREBUFFER_TARGET - bytesLeft;
-        int nRead = client->recv(inBuf + bytesLeft, toRead, 500);
-        if (nRead <= 0) {
-            if (m_stopRequested || !client->isConnected()) break;
-            cbdos::rtos::sleepMs(10);
-            continue;
-        }
-        bytesLeft += nRead;
+    // Pre-buffering inicial en PSRAM (48 KB ~3s @ 128 kbps)
+    const size_t PREBUFFER_TARGET = 49152;
+    while (!m_stopRequested && !dlCtx.eof.load(std::memory_order_acquire) && ring.availableToRead() < PREBUFFER_TARGET) {
+        cbdos::rtos::sleepMs(10);
     }
 
+    int bytesLeft = 0;
+    uint8_t* readPtr = decodeBuf;
+    uint64_t totalSamplesDecoded = 0;
+
     while (!m_stopRequested) {
+        m_bufferPercent = static_cast<uint8_t>(std::min<size_t>(100, (ring.availableToRead() * 100) / ring.capacity()));
+
         if (m_isPaused) {
             cbdos::rtos::sleepMs(50);
             continue;
         }
 
-        if (bytesLeft < (int)(IN_BUF_SIZE / 2)) {
-            if (bytesLeft > 0 && readPtr != inBuf) {
-                memmove(inBuf, readPtr, bytesLeft);
+        if (bytesLeft < 4096) {
+            if (bytesLeft > 0 && readPtr != decodeBuf) {
+                memmove(decodeBuf, readPtr, bytesLeft);
             }
-            readPtr = inBuf;
-            size_t toRead = IN_BUF_SIZE - bytesLeft;
-            int nRead = client->recv(inBuf + bytesLeft, toRead, 1000);
-            if (nRead <= 0) {
-                if (m_stopRequested) break;
-                if (client->isConnected()) {
-                    continue; // Timeout momentáneo de red, reintentar recepción
-                }
-                CBD_LOG_W(TAG, "[Stream] Socket cerrado o timeout por el servidor");
+            readPtr = decodeBuf;
+            const size_t pulled = ring.read(decodeBuf + bytesLeft, DECODE_BUF_SIZE - bytesLeft);
+            bytesLeft += static_cast<int>(pulled);
+        }
+
+        if (bytesLeft == 0) {
+            if (dlCtx.eof.load(std::memory_order_acquire)) {
                 break;
             }
-            bytesLeft += nRead;
+            // Re-buffering limpio ante corte largo de red para evitar tartamudeo frame a frame
+            while (!m_stopRequested && !dlCtx.eof.load(std::memory_order_acquire) && ring.availableToRead() < 32768) {
+                m_bufferPercent = static_cast<uint8_t>(std::min<size_t>(100, (ring.availableToRead() * 100) / ring.capacity()));
+                cbdos::rtos::sleepMs(15);
+            }
+            continue;
         }
 
         int offset = MP3FindSyncWord(readPtr, bytesLeft);
         if (offset < 0) {
             if (bytesLeft > 3) {
-                memmove(inBuf, readPtr + bytesLeft - 3, 3);
+                memmove(decodeBuf, readPtr + bytesLeft - 3, 3);
                 bytesLeft = 3;
             }
-            readPtr = inBuf;
+            readPtr = decodeBuf;
             cbdos::rtos::sleepMs(1);
             continue;
         }
@@ -520,16 +678,31 @@ void AudioPlayer::runStreamPlayback() {
             cbdos::audio::writeAudio(pcmBuf, outSamples * sizeof(int16_t));
             totalSamplesDecoded += (info.outputSamps / (info.nChans ? info.nChans : 2));
             m_currentSec = totalSamplesDecoded / (m_sampleRate ? m_sampleRate : 44100);
+        } else if (err == ERR_MP3_INDATA_UNDERFLOW) {
+            if (dlCtx.eof.load(std::memory_order_acquire) && ring.availableToRead() == 0) {
+                break;
+            }
+            cbdos::rtos::sleepMs(5);
         } else {
+            if (bytesLeft > 0) {
+                readPtr++;
+                bytesLeft--;
+            }
             cbdos::rtos::sleepMs(1);
         }
     }
 
+    dlCtx.stopReader.store(true, std::memory_order_release);
+    while (!dlCtx.readerDone.load(std::memory_order_acquire)) {
+        cbdos::rtos::sleepMs(5);
+    }
+
     client->close();
-    cbdos::mem::free_mem(inBuf);
+    cbdos::mem::free_mem(decodeBuf);
     cbdos::mem::free_mem(pcmBuf);
     MP3FreeDecoder(hMP3Decoder);
 
+    m_bufferPercent = 0;
     m_isPlaying = false;
     m_isPaused = false;
     m_taskHandle = nullptr;
@@ -727,7 +900,7 @@ void AudioPlayer::runWavPlayback() {
     uint32_t dataStart = ftell(m_file);
 
     const size_t CHUNK_SIZE = 4096;
-    uint8_t* pcmBuf = (uint8_t*)malloc(CHUNK_SIZE);
+    uint8_t* pcmBuf = (uint8_t*)cbdos::mem::alloc_psram(CHUNK_SIZE);
     if (!pcmBuf) return;
 
     while (!m_stopRequested && m_file) {
@@ -755,7 +928,7 @@ void AudioPlayer::runWavPlayback() {
         }
     }
 
-    free(pcmBuf);
+    cbdos::mem::free_mem(pcmBuf);
 }
 
 AudioStats AudioPlayer::getStats() const {
@@ -770,7 +943,7 @@ AudioStats AudioPlayer::getStats() const {
     stats.sampleRate = m_sampleRate;
     stats.channels = m_channels;
     stats.bitRate = m_bitrate;
-    stats.bufferPercent = 100;
+    stats.bufferPercent = m_isStream ? m_bufferPercent : 100;
     return stats;
 }
 

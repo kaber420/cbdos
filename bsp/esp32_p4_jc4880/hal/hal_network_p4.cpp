@@ -72,6 +72,7 @@ public:
         esp_wifi_stop();
         esp_wifi_set_mode(WIFI_MODE_STA);
         esp_wifi_start();
+        esp_wifi_set_ps(WIFI_PS_NONE);
 
         m_initialized = true;
         m_status = network::NetStatus::Disconnected;

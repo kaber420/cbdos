@@ -70,6 +70,7 @@ private:
     uint32_t m_totalTimeSec = 0;
     volatile uint32_t m_currentSec = 0;
     volatile uint32_t m_bytesProcessed = 0;
+    volatile uint8_t m_bufferPercent = 100;
     
     volatile bool m_isPlaying = false;
     volatile bool m_isPaused = false;
