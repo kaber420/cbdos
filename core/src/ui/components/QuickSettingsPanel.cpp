@@ -176,15 +176,23 @@ void QuickSettingsPanel::toggle() {
     }
 
     const auto metrics = UiMetrics::current();
+    auto& uiMgr = UIManager::getInstance();
+    const auto hdrLayout = uiMgr.getResolvedHeaderLayout();
+    const int32_t reservedW = uiMgr.getHeaderBar().getReservedWidth();
+    if (hdrLayout == HeaderLayoutResolved::SideBarOverlay) {
+        uiMgr.getHeaderBar().closeOverlay();
+    }
+
     panelObj = lv_obj_create(lv_layer_top());
     lv_obj_set_width(panelObj, lv_pct(metrics.isCompact() ? 90 : 65));
-    lv_obj_set_style_max_width(panelObj, metrics.maxModalWidth(420), 0);
+    lv_obj_set_style_max_width(panelObj, std::max<int32_t>(220, metrics.maxModalWidth(420) - reservedW), 0);
     lv_obj_set_height(panelObj, LV_SIZE_CONTENT);
     lv_obj_set_style_max_height(panelObj, metrics.maxModalHeight(560), 0);
     lv_obj_add_flag(panelObj, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(panelObj, LV_DIR_VER);
     DefaultTheme::applyRaisedCard(panelObj, 18);
-    lv_obj_align(panelObj, LV_ALIGN_TOP_MID, 0, 56);
+    int32_t topY = (hdrLayout == HeaderLayoutResolved::TopBar) ? 56 : 16;
+    lv_obj_align(panelObj, LV_ALIGN_TOP_MID, reservedW / 2, topY);
     lv_obj_set_flex_flow(panelObj, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(panelObj, 14, 0);
     lv_obj_set_style_pad_row(panelObj, 10, 0);

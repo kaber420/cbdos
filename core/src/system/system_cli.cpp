@@ -2,6 +2,7 @@
 #include "cbdos/system.hpp"
 #include "cbdos/board_identity.hpp"
 #include "cbdos_build_profile.h"
+#include "../ui/UIManager.hpp"
 #include "LuaEngine.hpp"
 
 #if CBDOS_FEATURE_SDR
@@ -290,6 +291,58 @@ static void cmdLua(const std::string& args, const CommandContext& ctx) {
     }
 }
 
+static const char* headerPolicyName(cbdos::ui::HeaderLayoutPolicy p) {
+    switch (p) {
+        case cbdos::ui::HeaderLayoutPolicy::TopBar: return "top";
+        case cbdos::ui::HeaderLayoutPolicy::SideBarDocked: return "docked";
+        case cbdos::ui::HeaderLayoutPolicy::SideBarOverlay: return "overlay";
+        case cbdos::ui::HeaderLayoutPolicy::Auto:
+        default: return "auto";
+    }
+}
+
+static const char* headerResolvedName(cbdos::ui::HeaderLayoutResolved r) {
+    switch (r) {
+        case cbdos::ui::HeaderLayoutResolved::SideBarDocked: return "docked";
+        case cbdos::ui::HeaderLayoutResolved::SideBarOverlay: return "overlay";
+        case cbdos::ui::HeaderLayoutResolved::TopBar:
+        default: return "top";
+    }
+}
+
+static void cmdLayout(const std::string& args, const CommandContext& ctx) {
+    std::string mode = trimString(args);
+    for (auto& ch : mode) ch = (char)tolower((unsigned char)ch);
+
+    auto& ui = cbdos::ui::UIManager::getInstance();
+    if (mode.empty() || mode == "status") {
+        if (ctx.write) {
+            ctx.write(std::string("[UI] policy=") + headerPolicyName(ui.getHeaderLayoutPolicy()) +
+                      " resolved=" + headerResolvedName(ui.getResolvedHeaderLayout()) + "\n");
+        }
+        return;
+    }
+
+    cbdos::ui::HeaderLayoutPolicy next;
+    if (mode == "auto" || mode == "0") {
+        next = cbdos::ui::HeaderLayoutPolicy::Auto;
+    } else if (mode == "top" || mode == "topbar" || mode == "1") {
+        next = cbdos::ui::HeaderLayoutPolicy::TopBar;
+    } else if (mode == "docked" || mode == "sidebar" || mode == "2") {
+        next = cbdos::ui::HeaderLayoutPolicy::SideBarDocked;
+    } else if (mode == "overlay" || mode == "hide" || mode == "3") {
+        next = cbdos::ui::HeaderLayoutPolicy::SideBarOverlay;
+    } else {
+        if (ctx.write) ctx.write("[UI] Uso: layout [auto|top|docked|overlay]\n");
+        return;
+    }
+
+    ui.requestHeaderLayoutPolicy(next);
+    if (ctx.write) {
+        ctx.write(std::string("[UI] Layout solicitado: ") + headerPolicyName(next) + " (persistido en NVS)\n");
+    }
+}
+
 static void cmdHelp(const std::string& args, const CommandContext& ctx) {
     (void)args;
     const char* helpText =
@@ -299,6 +352,7 @@ static void cmdHelp(const std::string& args, const CommandContext& ctx) {
         "  temp [-c N] [-i T]     Temperatura del SoC (ej: temp -c 10 -i 50ms)\n"
         "  mem [-c N] [-i T]      Métricas de memoria Heap y PSRAM libre\n"
         "  uptime                 Tiempo de actividad del sistema\n"
+        "  layout [auto|top|docked|overlay]  Cambiar barra del sistema en caliente\n"
         "  lua: <expresión>       Ejecutar script o expresión Lua (ej: lua: return 21 * 2)\n"
         "  help / ?               Mostrar este manual de comandos\n"
         "Flags opcionales:\n"
@@ -327,6 +381,8 @@ void init() {
     registerCommand("help", cmdHelp);
     registerCommand("?", cmdHelp);
     registerCommand("lua", cmdLua);
+    registerCommand("ui: layout", cmdLayout);
+    registerCommand("layout", cmdLayout);
 
 #if CBDOS_FEATURE_SDR
     cbdos::sdr::registerSdrCliCommands();

@@ -1,6 +1,7 @@
 #include "cbdos/config_manager.hpp"
 #include "cbdos/persistence.hpp"
 #include "cbdos/system.hpp"
+#include "cbdos_build_profile.h"
 
 static const char* TAG_CFG = "ConfigManager";
 
@@ -73,6 +74,8 @@ bool ConfigManager::loadSystem(SystemConfig& cfg) {
         cfg.defaultTheme = backend->getString("theme", "dark");
         cfg.language = backend->getString("lang", "es");
         if (cfg.language != "en") cfg.language = "es";
+        cfg.headerLayoutPolicy = backend->getUChar("hdr_layout", CBDOS_DEFAULT_HEADER_LAYOUT);
+        if (cfg.headerLayoutPolicy > 3) cfg.headerLayoutPolicy = CBDOS_DEFAULT_HEADER_LAYOUT;
         backend->end();
         s_cachedSys = cfg;
         return true;
@@ -94,6 +97,8 @@ bool ConfigManager::saveSystem(const SystemConfig& cfg) {
         backend->setString("theme", cfg.defaultTheme);
         std::string lang = (cfg.language == "en") ? "en" : "es";
         backend->setString("lang", lang);
+        uint8_t hdrPolicy = (cfg.headerLayoutPolicy <= 3) ? cfg.headerLayoutPolicy : 0;
+        backend->setUChar("hdr_layout", hdrPolicy);
         backend->end();
         return true;
     }
@@ -187,6 +192,22 @@ void ConfigManager::setLanguage(const std::string& lang) {
     auto* backend = cbdos::persistence::getBackend();
     if (backend && backend->begin("cbdos_sys", false)) {
         backend->setString("lang", code);
+        backend->end();
+    }
+}
+
+uint8_t ConfigManager::getHeaderLayoutPolicy() {
+    SystemConfig cfg;
+    loadSystem(cfg);
+    return cfg.headerLayoutPolicy;
+}
+
+void ConfigManager::setHeaderLayoutPolicy(uint8_t policy) {
+    uint8_t safePolicy = (policy <= 3) ? policy : 0;
+    s_cachedSys.headerLayoutPolicy = safePolicy;
+    auto* backend = cbdos::persistence::getBackend();
+    if (backend && backend->begin("cbdos_sys", false)) {
+        backend->setUChar("hdr_layout", safePolicy);
         backend->end();
     }
 }

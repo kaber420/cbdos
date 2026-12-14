@@ -7,6 +7,7 @@
 #include <memory>
 #include <vector>
 #include <functional>
+#include <atomic>
 #include <lvgl.h>
 
 namespace cbdos {
@@ -46,6 +47,12 @@ public:
     lv_obj_t* getContentContainer() const { return m_contentContainer; }
     void applyViewMode(ViewMode mode);
 
+    void setHeaderLayoutPolicy(HeaderLayoutPolicy policy);
+    void requestHeaderLayoutPolicy(HeaderLayoutPolicy policy); // Thread-safe (consola/MQTT/tareas)
+    HeaderLayoutPolicy getHeaderLayoutPolicy() const { return m_headerLayoutPolicy; }
+    HeaderLayoutResolved getResolvedHeaderLayout() const { return m_headerLayoutResolved; }
+    void returnToRootView();
+
 private:
     UIManager();
     ~UIManager() = default;
@@ -53,12 +60,16 @@ private:
     UIManager& operator=(const UIManager&) = delete;
 
     void syncOrientation(ViewOrientation orientation);
+    HeaderLayoutResolved resolveHeaderLayout() const;
     void updateHeaderForStack();
     void onThemeChanged(cbdos::theme::ThemeType theme, const cbdos::theme::ThemePalette& palette);
 
     lv_obj_t* m_rootScreen;
     lv_obj_t* m_contentContainer;
     HeaderBar m_headerBar;
+    HeaderLayoutPolicy m_headerLayoutPolicy;
+    HeaderLayoutResolved m_headerLayoutResolved;
+    std::atomic<int8_t> m_pendingHeaderLayoutPolicy;
 
     std::vector<std::shared_ptr<BaseView>> m_viewStack;
     bool m_initialized;

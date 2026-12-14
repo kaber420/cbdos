@@ -76,6 +76,7 @@ struct SystemConfig {
     uint32_t screenTimeoutSeconds = 60;
     std::string defaultTheme = "dark";
     std::string language = "es"; // Fase 1 i18n: "es" | "en" (NVS cbdos_sys/lang)
+    uint8_t headerLayoutPolicy = 0; // 0=Auto, 1=TopBar, 2=SideBarDocked, 3=SideBarOverlay (NVS cbdos_sys/hdr_layout)
 };
 
 class ConfigManager {
@@ -102,6 +103,8 @@ public:
     void setIdleTimeoutSec(uint32_t seconds);
     std::string getLanguage();
     void setLanguage(const std::string& lang); // "es" | "en", otro -> "es"
+    uint8_t getHeaderLayoutPolicy();
+    void setHeaderLayoutPolicy(uint8_t policy); // 0=Auto, 1=TopBar, 2=SideBarDocked, 3=SideBarOverlay
 
     // WiFi
     bool loadWiFi(WiFiConfig& cfg);

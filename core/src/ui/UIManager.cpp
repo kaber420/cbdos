@@ -7,6 +7,7 @@
 #include "cbdos/system.hpp"
 #include "cbdos/display.hpp"
 #include "cbdos/input.hpp"
+#include "cbdos/config_manager.hpp"
 #include "PowerManager.hpp"
 #include "../../lua/LuaBridge.hpp"
 #include "cbdos_build_profile.h"
@@ -76,6 +77,9 @@ UIManager& UIManager::getInstance() {
 UIManager::UIManager()
     : m_rootScreen(nullptr),
       m_contentContainer(nullptr),
+      m_headerLayoutPolicy(HeaderLayoutPolicy::Auto),
+      m_headerLayoutResolved(HeaderLayoutResolved::TopBar),
+      m_pendingHeaderLayoutPolicy(-1),
       m_initialized(false) {
 }
 
@@ -107,11 +111,19 @@ bool UIManager::init(lv_obj_t* rootScreen) {
     WallpaperManager::getInstance().init();
     WallpaperManager::getInstance().applyWallpaper(m_rootScreen);
 
-    // 4. Crear HeaderBar fija/flotante en la parte superior
+    // 4. Crear HeaderBar (TopBar / SideBarDocked / SideBarOverlay según política)
+    uint8_t savedPolicy = ConfigManager::getInstance().getHeaderLayoutPolicy();
+    m_headerLayoutPolicy = (savedPolicy <= 3)
+        ? static_cast<HeaderLayoutPolicy>(savedPolicy)
+        : HeaderLayoutPolicy::Auto;
+
     if (!m_headerBar.init(m_rootScreen)) {
         cbdos::system::log(cbdos::system::LogLevel::Error, TAG, "Error inicializando HeaderBar");
         return false;
     }
+    m_headerBar.setOnHomeCallback([this]() {
+        this->returnToRootView();
+    });
 #if !CBDOS_FEATURE_KIOSK_LOCK
     m_headerBar.setOnClickCallback([this]() {
         this->toggleQuickSettings();
@@ -168,6 +180,11 @@ void UIManager::update() {
     if (!m_initialized) return;
 
     cbdos::system::PowerManager::getInstance().update();
+
+    int8_t pendingLayout = m_pendingHeaderLayoutPolicy.exchange(-1);
+    if (pendingLayout >= 0 && pendingLayout <= 3) {
+        setHeaderLayoutPolicy(static_cast<HeaderLayoutPolicy>(pendingLayout));
+    }
 
     if (LuaBridge::checkAndClearNeedsRefresh()) {
         lv_obj_t* scr = lv_screen_active();
@@ -258,6 +275,7 @@ void UIManager::closeKeyboard() {
     } else {
         s_activeKeyboard = nullptr;
     }
+    UIManager::getInstance().getHeaderBar().setEdgeHandleVisible(true);
 }
 
 static void kb_event_cb(lv_event_t* ev) {
@@ -327,8 +345,18 @@ static void ta_event_cb(lv_event_t* e) {
             lv_obj_move_to_index(s_activeKeyboard, -1);
         }
 
-        lv_obj_set_size(s_activeKeyboard, metrics.keyboardMaxWidth(), metrics.keyboardHeight());
-        lv_obj_align(s_activeKeyboard, LV_ALIGN_BOTTOM_MID, 0, 0);
+        auto& uiMgr = UIManager::getInstance();
+        auto& hdr = uiMgr.getHeaderBar();
+        if (uiMgr.getResolvedHeaderLayout() == HeaderLayoutResolved::SideBarOverlay) {
+            hdr.closeOverlay();
+            hdr.setEdgeHandleVisible(false);
+        }
+
+        int32_t reservedW = hdr.getReservedWidth();
+        int32_t availW = std::max<int32_t>(160, static_cast<int32_t>(metrics.width) - reservedW);
+        int32_t kbW = std::min<int32_t>(metrics.keyboardMaxWidth(), availW);
+        lv_obj_set_size(s_activeKeyboard, kbW, metrics.keyboardHeight());
+        lv_obj_align(s_activeKeyboard, LV_ALIGN_BOTTOM_MID, reservedW / 2, 0);
         lv_keyboard_set_textarea(s_activeKeyboard, targetTa);
         lv_obj_scroll_to_view(targetTa, LV_ANIM_ON);
     } else if (code == LV_EVENT_DELETE) {
@@ -358,6 +386,51 @@ void UIManager::openKeyboard(lv_obj_t* ta) {
     lv_obj_send_event(ta, LV_EVENT_FOCUSED, NULL);
 }
 
+HeaderLayoutResolved UIManager::resolveHeaderLayout() const {
+    switch (m_headerLayoutPolicy) {
+        case HeaderLayoutPolicy::TopBar:
+            return HeaderLayoutResolved::TopBar;
+        case HeaderLayoutPolicy::SideBarDocked:
+            return HeaderLayoutResolved::SideBarDocked;
+        case HeaderLayoutPolicy::SideBarOverlay:
+            return HeaderLayoutResolved::SideBarOverlay;
+        case HeaderLayoutPolicy::Auto:
+        default: {
+            const UiMetrics metrics = UiMetrics::current();
+            if (cbdos::display::isLandscape()) {
+                return metrics.isWide()
+                    ? HeaderLayoutResolved::SideBarDocked
+                    : HeaderLayoutResolved::SideBarOverlay;
+            }
+            return HeaderLayoutResolved::TopBar;
+        }
+    }
+}
+
+void UIManager::requestHeaderLayoutPolicy(HeaderLayoutPolicy policy) {
+    m_pendingHeaderLayoutPolicy.store(static_cast<int8_t>(policy));
+}
+
+void UIManager::setHeaderLayoutPolicy(HeaderLayoutPolicy policy) {
+    m_headerLayoutPolicy = policy;
+    ConfigManager::getInstance().setHeaderLayoutPolicy(static_cast<uint8_t>(policy));
+
+    ViewMode activeMode = ViewMode::Translucent;
+    if (auto current = getCurrentView()) {
+        activeMode = current->getViewMode();
+    }
+    applyViewMode(activeMode);
+    if (m_rootScreen && lv_obj_is_valid(m_rootScreen)) {
+        lv_obj_update_layout(m_rootScreen);
+    }
+}
+
+void UIManager::returnToRootView() {
+    while (m_viewStack.size() > 1) {
+        popView(false);
+    }
+}
+
 void UIManager::applyViewMode(ViewMode mode) {
     if (!m_contentContainer || !lv_obj_is_valid(m_contentContainer)) return;
 
@@ -375,15 +448,51 @@ void UIManager::applyViewMode(ViewMode mode) {
     }
 
     const auto& palette = ThemeEngine::getInstance().getPalette();
-    m_headerBar.setMode(mode);
-
+    m_headerLayoutResolved = resolveHeaderLayout();
     bool landscape = cbdos::display::isLandscape();
 
+    if (mode == ViewMode::Immersive) {
+        m_headerBar.setLayoutMode(m_headerLayoutResolved, mode);
+        m_headerBar.setVisible(false);
+        lv_obj_set_pos(m_contentContainer, 0, 0);
+        lv_obj_set_size(m_contentContainer, screenWidth, screenHeight);
+        lv_obj_set_style_bg_color(m_contentContainer, lv_color_hex(palette.bg), 0);
+        lv_obj_set_style_bg_opa(m_contentContainer, LV_OPA_COVER, 0);
+        return;
+    }
+
+    m_headerBar.setVisible(true);
+    m_headerBar.setLayoutMode(m_headerLayoutResolved, mode);
+
+    if (m_headerLayoutResolved == HeaderLayoutResolved::SideBarDocked) {
+        int32_t sidebarOffset = m_headerBar.getReservedWidth();
+        lv_obj_set_pos(m_contentContainer, sidebarOffset, 0);
+        lv_obj_set_size(m_contentContainer, std::max<int32_t>(1, screenWidth - sidebarOffset), screenHeight);
+        if (mode == ViewMode::Translucent) {
+            lv_obj_set_style_bg_opa(m_contentContainer, LV_OPA_TRANSP, 0);
+        } else {
+            lv_obj_set_style_bg_color(m_contentContainer, lv_color_hex(palette.bg), 0);
+            lv_obj_set_style_bg_opa(m_contentContainer, LV_OPA_COVER, 0);
+        }
+        return;
+    }
+
+    if (m_headerLayoutResolved == HeaderLayoutResolved::SideBarOverlay) {
+        lv_obj_set_pos(m_contentContainer, 0, 0);
+        lv_obj_set_size(m_contentContainer, screenWidth, screenHeight);
+        if (mode == ViewMode::Translucent) {
+            lv_obj_set_style_bg_opa(m_contentContainer, LV_OPA_TRANSP, 0);
+        } else {
+            lv_obj_set_style_bg_color(m_contentContainer, lv_color_hex(palette.bg), 0);
+            lv_obj_set_style_bg_opa(m_contentContainer, LV_OPA_COVER, 0);
+        }
+        m_headerBar.bringOverlayControlsToFront();
+        return;
+    }
+
+    // HeaderLayoutResolved::TopBar
     switch (mode) {
         case ViewMode::Translucent: {
-            if (m_headerBar.getContainer() && lv_obj_is_valid(m_headerBar.getContainer())) {
-                lv_obj_remove_flag(m_headerBar.getContainer(), LV_OBJ_FLAG_HIDDEN);
-            }
             int32_t topOffset = landscape ? 38 : 58;
 #if defined(CONFIG_CBDOS_PROFILE_RED)
             topOffset = landscape ? 34 : 38;
@@ -394,9 +503,6 @@ void UIManager::applyViewMode(ViewMode mode) {
             break;
         }
         case ViewMode::Solid: {
-            if (m_headerBar.getContainer() && lv_obj_is_valid(m_headerBar.getContainer())) {
-                lv_obj_remove_flag(m_headerBar.getContainer(), LV_OBJ_FLAG_HIDDEN);
-            }
             int32_t headerHeight = landscape ? 34 : 38;
 #if !defined(CONFIG_CBDOS_PROFILE_RED) && !defined(CONFIG_IDF_TARGET_ESP32S3)
             headerHeight = landscape ? 36 : 44;
@@ -407,16 +513,8 @@ void UIManager::applyViewMode(ViewMode mode) {
             lv_obj_set_style_bg_opa(m_contentContainer, LV_OPA_COVER, 0);
             break;
         }
-        case ViewMode::Immersive: {
-            if (m_headerBar.getContainer() && lv_obj_is_valid(m_headerBar.getContainer())) {
-                lv_obj_add_flag(m_headerBar.getContainer(), LV_OBJ_FLAG_HIDDEN);
-            }
-            lv_obj_set_pos(m_contentContainer, 0, 0);
-            lv_obj_set_size(m_contentContainer, screenWidth, screenHeight);
-            lv_obj_set_style_bg_color(m_contentContainer, lv_color_hex(palette.bg), 0);
-            lv_obj_set_style_bg_opa(m_contentContainer, LV_OPA_COVER, 0);
+        case ViewMode::Immersive:
             break;
-        }
     }
 }
 
@@ -431,12 +529,14 @@ void UIManager::syncOrientation(ViewOrientation orientation) {
 void UIManager::updateHeaderForStack() {
     if (m_viewStack.size() > 1 && m_viewStack.back()) {
         m_headerBar.setTitle(m_viewStack.back()->getViewName().c_str());
+        m_headerBar.showHomeButton(true);
         m_headerBar.showBackButton(true,
             [this]() { this->popView(false); },
             [this]() { this->popView(true); }
         );
     } else {
         m_headerBar.setTitle("CBDos");
+        m_headerBar.showHomeButton(false);
         m_headerBar.showBackButton(false);
     }
 }
@@ -566,10 +666,11 @@ void UIManager::showNotification(const char* message, uint32_t durationMs) {
 
     const auto& palette = ThemeEngine::getInstance().getPalette();
 
-    // Toast flotante animado
+    // Toast flotante animado (centrado respecto a m_contentContainer)
+    int32_t toastXOffset = m_headerBar.getReservedWidth() / 2;
     lv_obj_t* toast = lv_obj_create(m_rootScreen);
     lv_obj_set_size(toast, LV_PCT(80), LV_SIZE_CONTENT);
-    lv_obj_align(toast, LV_ALIGN_BOTTOM_MID, 0, -20);
+    lv_obj_align(toast, LV_ALIGN_BOTTOM_MID, toastXOffset, -20);
     lv_obj_set_style_bg_color(toast, lv_color_hex(palette.panel), 0);
     lv_obj_set_style_border_color(toast, lv_color_hex(palette.primary), 0);
     lv_obj_set_style_border_width(toast, 1, 0);

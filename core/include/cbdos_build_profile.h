@@ -16,6 +16,12 @@
 #define CBDOS_VIEW_TABLEHUB_KDS         2
 #define CBDOS_VIEW_TABLEHUB_TABLETOP    3
 
+// Políticas de Barra del Sistema por defecto (HeaderLayoutPolicy)
+#define CBDOS_HEADER_LAYOUT_AUTO            0
+#define CBDOS_HEADER_LAYOUT_TOPBAR          1
+#define CBDOS_HEADER_LAYOUT_SIDEBAR_DOCKED  2
+#define CBDOS_HEADER_LAYOUT_SIDEBAR_OVERLAY 3
+
 #if defined(CONFIG_CBDOS_PRODUCT_TABLEHUB)
     // ------------------------------------------------------------------------
     // FAMILIA: TABLEHUB (Hostelería y Restauración)
@@ -40,10 +46,16 @@
         #define CBDOS_PROFILE_NAME      "TableHub KDS"
         #define CBDOS_FEATURE_KDS_ALERT 1
         #define CBDOS_DEFAULT_VIEW      CBDOS_VIEW_TABLEHUB_KDS
+        #ifndef CBDOS_DEFAULT_HEADER_LAYOUT
+            #define CBDOS_DEFAULT_HEADER_LAYOUT CBDOS_HEADER_LAYOUT_SIDEBAR_OVERLAY
+        #endif
     #elif defined(CONFIG_TABLEHUB_MODE_TABLETOP)
         #define CBDOS_PROFILE_NAME      "TableHub Tabletop"
         #define CBDOS_FEATURE_KDS_ALERT 0
         #define CBDOS_DEFAULT_VIEW      CBDOS_VIEW_TABLEHUB_TABLETOP
+        #ifndef CBDOS_DEFAULT_HEADER_LAYOUT
+            #define CBDOS_DEFAULT_HEADER_LAYOUT CBDOS_HEADER_LAYOUT_SIDEBAR_OVERLAY
+        #endif
     #else
         #error "Debe especificar un modo de TableHub: CONFIG_TABLEHUB_MODE_KDS o CONFIG_TABLEHUB_MODE_TABLETOP"
     #endif
@@ -59,6 +71,9 @@
     #define CBDOS_FEATURE_TABLEHUB_MQTT 0
     #define CBDOS_FEATURE_KDS_ALERT     0
     #define CBDOS_DEFAULT_VIEW          CBDOS_VIEW_DASHBOARD
+    #ifndef CBDOS_DEFAULT_HEADER_LAYOUT
+        #define CBDOS_DEFAULT_HEADER_LAYOUT CBDOS_HEADER_LAYOUT_AUTO
+    #endif
 
     #if defined(CONFIG_CBDOS_PROFILE_LITE)
         #define CBDOS_PROFILE_NAME      "Cyberdeck Lite"
