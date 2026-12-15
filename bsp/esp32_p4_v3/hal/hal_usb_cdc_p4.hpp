@@ -52,8 +52,11 @@ public:
     static void cdcDevEventCallback(const cdc_acm_host_dev_event_data_t *event, void *user_arg);
 
     cdc_acm_dev_hdl_t getCdcHandle() const { return m_cdcDev; }
+    uint8_t getDevAddr() const { return m_devAddr; }
+    bool isAttached() const { return m_isAttached; }
 
 private:
+    void ensureBuffers();
     bool sendNativeJtagBootSequence(bool enterBootloader);
     bool sendStandardBridgeBootSequence(bool enterBootloader);
 
@@ -63,6 +66,7 @@ private:
     StreamBufferHandle_t m_flasherStreamBuf = nullptr;
 
     cbdos::usb::CdcOwner m_owner = cbdos::usb::CdcOwner::None;
+    uint8_t m_devAddr = 0;
     uint16_t m_activeVid = 0;
     uint16_t m_activePid = 0;
     bool m_isOpen = false;

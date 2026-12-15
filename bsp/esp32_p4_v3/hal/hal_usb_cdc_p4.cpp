@@ -10,16 +10,23 @@ static const char* TAG = "HAL_USB_CDC_P4";
 namespace cbdos {
 namespace bsp {
 
-static P4UsbCdcChannel s_cdcChannel;
-
 P4UsbCdcChannel* getP4UsbCdcChannel() {
-    return &s_cdcChannel;
+    auto* host = getP4UsbHostBackend();
+    if (!host) return nullptr;
+    return static_cast<P4UsbCdcChannel*>(host->getCdcChannel());
 }
 
 P4UsbCdcChannel::P4UsbCdcChannel() {
     m_mutex = xSemaphoreCreateMutex();
-    m_flasherStreamBuf = xStreamBufferCreate(16384, 1);
-    m_terminalRingBuf = xRingbufferCreate(16384, RINGBUF_TYPE_BYTEBUF);
+}
+
+void P4UsbCdcChannel::ensureBuffers() {
+    if (!m_flasherStreamBuf) {
+        m_flasherStreamBuf = xStreamBufferCreate(16384, 1);
+    }
+    if (!m_terminalRingBuf) {
+        m_terminalRingBuf = xRingbufferCreate(16384, RINGBUF_TYPE_BYTEBUF);
+    }
 }
 
 P4UsbCdcChannel::~P4UsbCdcChannel() {
@@ -54,9 +61,11 @@ bool P4UsbCdcChannel::onAttach(const cbdos::usb::UsbDeviceInfo& dev) {
         return false;
     }
 
+    m_devAddr = dev.devAddr;
     m_activeVid = dev.vid;
     m_activePid = dev.pid;
     m_isAttached = true;
+    ensureBuffers();
 
     const cdc_acm_host_device_config_t dev_config = {
         .connection_timeout_ms = 1000,
@@ -73,33 +82,46 @@ bool P4UsbCdcChannel::onAttach(const cbdos::usb::UsbDeviceInfo& dev) {
     } else if (dev.vid == 0x1A86) {
         err = ch34x_vcp_open(dev.pid, 0, &dev_config, &m_cdcDev);
     } else {
-        err = cdc_acm_host_open(dev.vid, dev.pid, 0, &dev_config, &m_cdcDev);
-        if (err != ESP_OK) {
-            err = cdc_acm_host_open_vendor_specific(dev.vid, dev.pid, 0, &dev_config, &m_cdcDev);
-        }
+        cdc_acm_host_open_config_t open_cfg = {};
+        open_cfg.vid = dev.vid;
+        open_cfg.pid = dev.pid;
+        open_cfg.interface_idx = 0;
+        open_cfg.dev_addr = (dev.devAddr != 0) ? dev.devAddr : CDC_HOST_ANY_DEV_ADDR;
+        open_cfg.connection_timeout_ms = 1000;
+        open_cfg.out_buffer_size = 4096;
+        open_cfg.in_buffer_size = 4096;
+        open_cfg.event_cb = cdcDevEventCallback;
+        open_cfg.data_cb = cdcRxDemuxCallback;
+        open_cfg.user_arg = this;
+        err = cdc_acm_host_open_v2(&open_cfg, &m_cdcDev);
     }
 
     if (err != ESP_OK || !m_cdcDev) {
-        ESP_LOGE(TAG, "Fallo al abrir CDC en VID:0x%04X PID:0x%04X (%s)", dev.vid, dev.pid, esp_err_to_name(err));
+        ESP_LOGE(TAG, "Fallo al abrir CDC en VID:0x%04X PID:0x%04X addr=%u (%s)",
+                 dev.vid, dev.pid, (unsigned)dev.devAddr, esp_err_to_name(err));
         m_cdcDev = nullptr;
         m_isAttached = false;
+        m_devAddr = 0;
         xSemaphoreGive(m_mutex);
         return false;
     }
 
     m_isOpen = true;
     purge();
-    ESP_LOGI(TAG, "Canal USB CDC conectado y listo en VID:0x%04X PID:0x%04X", dev.vid, dev.pid);
+    ESP_LOGI(TAG, "Canal USB CDC conectado y listo en VID:0x%04X PID:0x%04X (addr=%u)",
+             dev.vid, dev.pid, (unsigned)dev.devAddr);
     xSemaphoreGive(m_mutex);
     return true;
 }
 
 void P4UsbCdcChannel::onDetach(const cbdos::usb::UsbDeviceInfo& dev) {
     if (xSemaphoreTake(m_mutex, pdMS_TO_TICKS(1000)) == pdTRUE) {
-        ESP_LOGW(TAG, "Dispositivo USB CDC desconectado físicamente (VID:0x%04X)", dev.vid);
+        ESP_LOGW(TAG, "Dispositivo USB CDC desconectado físicamente (VID:0x%04X, addr=%u)",
+                 dev.vid, (unsigned)m_devAddr);
         m_isAttached = false;
         m_isOpen = false;
         m_owner = cbdos::usb::CdcOwner::None;
+        m_devAddr = 0;
         if (m_cdcDev) {
             cdc_acm_host_close(m_cdcDev);
             m_cdcDev = nullptr;
@@ -140,10 +162,12 @@ void P4UsbCdcChannel::cdcDevEventCallback(const cdc_acm_host_dev_event_data_t *e
     if (!self || !event) return;
 
     if (event->type == CDC_ACM_HOST_DEVICE_DISCONNECTED) {
-        ESP_LOGW(TAG, "Evento nativo: Dispositivo CDC desconectado");
+        uint8_t addr = self->m_devAddr;
+        ESP_LOGW(TAG, "Evento nativo: Dispositivo CDC desconectado (addr=%u)", (unsigned)addr);
         self->m_isAttached = false;
         self->m_isOpen = false;
         self->m_owner = cbdos::usb::CdcOwner::None;
+        self->m_devAddr = 0;
         if (self->m_cdcDev) {
             cdc_acm_host_close(self->m_cdcDev);
             self->m_cdcDev = nullptr;
@@ -152,7 +176,7 @@ void P4UsbCdcChannel::cdcDevEventCallback(const cdc_acm_host_dev_event_data_t *e
 
         auto* backend = getP4UsbHostBackend();
         if (backend) {
-            backend->postEvent(false);
+            backend->postEvent(false, self->m_activeVid, self->m_activePid, 0, addr);
         }
     } else if (event->type == CDC_ACM_HOST_ERROR) {
         ESP_LOGE(TAG, "Evento nativo: Error en bus CDC (%d)", event->data.error);

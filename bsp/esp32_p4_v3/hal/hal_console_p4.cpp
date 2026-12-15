@@ -13,8 +13,10 @@
 #include <freertos/task.h>
 
 #include <string>
+#include <vector>
 #include <cstdio>
 #include <cstring>
+#include <cstdlib>
 
 static const char* TAG = "HAL_CONSOLE_P4";
 
@@ -45,23 +47,63 @@ static void cmdDucky(const std::string& args, const cbdos::cli::CommandContext& 
 }
 
 static void cmdUsb(const std::string& args, const cbdos::cli::CommandContext& ctx) {
-    (void)args;
     auto* backend = ::cbdos::usb::getUsbHostBackend();
-    ::cbdos::usb::UsbDeviceInfo dev;
-    char buf[256];
+    if (!backend) {
+        if (ctx.write) ctx.write("[USB] Backend USB Host no disponible.\n");
+        return;
+    }
 
-    if (!backend || !backend->getActiveDevice(dev) || !dev.isConnected) {
+    std::string trimmed = args;
+    while (!trimmed.empty() && (trimmed.front() == ' ' || trimmed.front() == '\t')) {
+        trimmed.erase(0, 1);
+    }
+
+    if (trimmed.rfind("select ", 0) == 0) {
+        const char* numStr = trimmed.c_str() + 7;
+        char* endPtr = nullptr;
+        unsigned long val = strtoul(numStr, &endPtr, 10);
+        if (endPtr == numStr || val == 0 || val > 127) {
+            if (ctx.write) ctx.write("[USB] Uso: usb select <dev_addr (1..127)>\n");
+            return;
+        }
+        uint8_t addr = static_cast<uint8_t>(val);
+        if (backend->setDefaultDevice(addr)) {
+            char msg[96];
+            snprintf(msg, sizeof(msg), "[USB] Dispositivo por defecto fijado en addr=%u\n", (unsigned)addr);
+            if (ctx.write) ctx.write(msg);
+        } else {
+            char msg[96];
+            snprintf(msg, sizeof(msg), "[USB] No hay dispositivo conectado en addr=%u\n", (unsigned)addr);
+            if (ctx.write) ctx.write(msg);
+        }
+        return;
+    }
+
+    std::vector<::cbdos::usb::UsbDeviceInfo> devs;
+    backend->getConnectedDevices(devs);
+    if (devs.empty()) {
         if (ctx.write) ctx.write("[USB] 🔌 Puerto USB OTG Libre: Ningún dispositivo conectado físicamente.\n");
-    } else {
+        return;
+    }
+
+    uint8_t defAddr = backend->getDefaultDeviceAddr();
+    char buf[320];
+    snprintf(buf, sizeof(buf), "[USB] ⚡ Dispositivos conectados (%u):\n", (unsigned)devs.size());
+    if (ctx.write) ctx.write(buf);
+
+    for (const auto& dev : devs) {
+        const bool isDef = (dev.devAddr == defAddr);
         snprintf(buf, sizeof(buf),
-            "[USB] ⚡ Dispositivo USB Conectado:\n"
-            "  Fabricante:  %s\n"
-            "  Producto:    %s\n"
-            "  VID:PID:     0x%04X : 0x%04X\n"
-            "  Clase:       %d\n",
-            dev.manufacturer, dev.product,
-            (unsigned)dev.vid, (unsigned)dev.pid,
-            (int)dev.devClass);
+            "  [addr=%u, port=%u]%s %s %s | VID:PID=%04X:%04X | Clase=%d | Serial=%s\n",
+            (unsigned)dev.devAddr,
+            (unsigned)dev.hubPort,
+            isDef ? " [DEFAULT]" : "",
+            dev.manufacturer,
+            dev.product,
+            (unsigned)dev.vid,
+            (unsigned)dev.pid,
+            (int)dev.devClass,
+            dev.serialNumber[0] ? dev.serialNumber : "-");
         if (ctx.write) ctx.write(buf);
     }
 }

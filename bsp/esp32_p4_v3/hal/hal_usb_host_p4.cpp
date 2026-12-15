@@ -1,5 +1,4 @@
 #include "hal_usb_host_p4.hpp"
-#include "hal_usb_cdc_p4.hpp"
 #include "hal_usb_hid_host_p4.hpp"
 #include <esp_log.h>
 #include <esp_timer.h>
@@ -25,19 +24,64 @@ struct UsbEvtMsg {
     uint16_t vid;
     uint16_t pid;
     uint8_t dev_class;
+    uint8_t dev_addr;
+    uint8_t hub_port;
+    char manufacturer[32];
+    char product[32];
+    char serial[32];
 };
 
 static P4UsbHostBackend* s_backendInstance = nullptr;
 
+static void usbStrDescToAscii(const usb_str_desc_t* desc, char* out, size_t outSize) {
+    if (!out || outSize == 0) return;
+    out[0] = '\0';
+    if (!desc || desc->bLength <= 2) return;
+
+    size_t numChars = (desc->bLength - 2) / 2;
+    size_t idx = 0;
+    for (size_t i = 0; i < numChars && idx + 1 < outSize; ++i) {
+        uint16_t ch = desc->wData[i];
+        out[idx++] = (ch >= 0x20 && ch <= 0x7E) ? static_cast<char>(ch) : '?';
+    }
+    out[idx] = '\0';
+}
+
 static void on_native_new_dev_cb(usb_device_handle_t usb_dev) {
     const usb_device_desc_t *desc = nullptr;
-    if (usb_host_get_device_descriptor(usb_dev, &desc) == ESP_OK && desc) {
-        ESP_LOGI(TAG, "🔌 Interrupción Hardware: Dispositivo detectado -> VID=0x%04X, PID=0x%04X, Clase=0x%02X",
-                 desc->idVendor, desc->idProduct, desc->bDeviceClass);
+    if (usb_host_get_device_descriptor(usb_dev, &desc) != ESP_OK || !desc) {
+        return;
+    }
 
-        if (s_backendInstance) {
-            s_backendInstance->postEvent(true, desc->idVendor, desc->idProduct, desc->bDeviceClass);
-        }
+    if (desc->bDeviceClass == 0x09) {
+        ESP_LOGI(TAG, "Hub USB detectado (VID:0x%04X PID:0x%04X), gestionado por ESP-IDF",
+                 desc->idVendor, desc->idProduct);
+        return;
+    }
+
+    usb_device_info_t dev_info = {};
+    uint8_t dev_addr = 0;
+    uint8_t hub_port = 0;
+    char manufacturer[32] = {0};
+    char product[32] = {0};
+    char serial[32] = {0};
+
+    if (usb_host_device_info(usb_dev, &dev_info) == ESP_OK) {
+        dev_addr = dev_info.dev_addr;
+        hub_port = dev_info.parent.port_num;
+        usbStrDescToAscii(dev_info.str_desc_manufacturer, manufacturer, sizeof(manufacturer));
+        usbStrDescToAscii(dev_info.str_desc_product, product, sizeof(product));
+        usbStrDescToAscii(dev_info.str_desc_serial_num, serial, sizeof(serial));
+    }
+
+    ESP_LOGI(TAG, "🔌 Interrupción Hardware: Dispositivo detectado -> addr=%u, port=%u, VID=0x%04X, PID=0x%04X, Clase=0x%02X, Serial=%s",
+             (unsigned)dev_addr, (unsigned)hub_port,
+             desc->idVendor, desc->idProduct, desc->bDeviceClass,
+             serial[0] ? serial : "(none)");
+
+    if (s_backendInstance) {
+        s_backendInstance->postEvent(true, desc->idVendor, desc->idProduct, desc->bDeviceClass,
+                                     dev_addr, hub_port, manufacturer, product, serial);
     }
 }
 
@@ -61,9 +105,11 @@ static void p4_usb_mgr_task(void* arg) {
             if (msg.type == EVT_CONNECTED) {
                 // Dar 50ms para permitir que el driver cdc_acm cierre el handle temporal
                 vTaskDelay(pdMS_TO_TICKS(50));
-                backend->handleDeviceConnected(msg.vid, msg.pid, msg.dev_class);
+                backend->handleDeviceConnected(msg.vid, msg.pid, msg.dev_class,
+                                               msg.dev_addr, msg.hub_port,
+                                               msg.manufacturer, msg.product, msg.serial);
             } else if (msg.type == EVT_DISCONNECTED) {
-                backend->handleDeviceDisconnected();
+                backend->handleDeviceDisconnected(msg.dev_addr);
             }
         }
     }
@@ -96,13 +142,79 @@ P4UsbHostBackend::~P4UsbHostBackend() {
     s_backendInstance = nullptr;
 }
 
-void P4UsbHostBackend::enterQuarantine(uint32_t durationMs) {
-    m_quarantineUntilUs = esp_timer_get_time() + (int64_t)durationMs * 1000;
-    ESP_LOGI(TAG, "Activando ventana de cuarentena USB (%u ms)", durationMs);
+P4UsbHostBackend::DeviceSlot* P4UsbHostBackend::findSlotByAddr(uint8_t devAddr) {
+    if (devAddr == 0) return nullptr;
+    for (auto& slot : m_slots) {
+        if (slot.inUse && slot.info.devAddr == devAddr) {
+            return &slot;
+        }
+    }
+    return nullptr;
 }
 
-bool P4UsbHostBackend::isQuarantined() const {
-    return (esp_timer_get_time() < m_quarantineUntilUs);
+const P4UsbHostBackend::DeviceSlot* P4UsbHostBackend::findSlotByAddr(uint8_t devAddr) const {
+    if (devAddr == 0) return nullptr;
+    for (const auto& slot : m_slots) {
+        if (slot.inUse && slot.info.devAddr == devAddr) {
+            return &slot;
+        }
+    }
+    return nullptr;
+}
+
+P4UsbHostBackend::DeviceSlot* P4UsbHostBackend::allocateSlot(uint8_t devAddr) {
+    if (DeviceSlot* existing = findSlotByAddr(devAddr)) {
+        return existing;
+    }
+    for (auto& slot : m_slots) {
+        if (!slot.inUse) {
+            return &slot;
+        }
+    }
+    return nullptr;
+}
+
+void P4UsbHostBackend::reassignDefaultDeviceLocked() {
+    if (m_defaultDevAddr != 0) {
+        if (DeviceSlot* cur = findSlotByAddr(m_defaultDevAddr)) {
+            if (cur->info.isConnected) return;
+        }
+    }
+    m_defaultDevAddr = 0;
+    for (const auto& slot : m_slots) {
+        if (slot.inUse && slot.info.isConnected && slot.cdcChannel.isAttached()) {
+            m_defaultDevAddr = slot.info.devAddr;
+            return;
+        }
+    }
+    for (const auto& slot : m_slots) {
+        if (slot.inUse && slot.info.isConnected) {
+            m_defaultDevAddr = slot.info.devAddr;
+            return;
+        }
+    }
+}
+
+void P4UsbHostBackend::enterQuarantine(uint32_t durationMs, uint8_t devAddr) {
+    if (!m_mutex || xSemaphoreTake(m_mutex, pdMS_TO_TICKS(500)) != pdTRUE) return;
+    uint8_t targetAddr = (devAddr != 0) ? devAddr : m_defaultDevAddr;
+    if (DeviceSlot* slot = findSlotByAddr(targetAddr)) {
+        slot->quarantineUntilUs = esp_timer_get_time() + static_cast<int64_t>(durationMs) * 1000;
+        ESP_LOGI(TAG, "Activando ventana de cuarentena USB para addr=%u (%u ms)",
+                 (unsigned)targetAddr, durationMs);
+    }
+    xSemaphoreGive(m_mutex);
+}
+
+bool P4UsbHostBackend::isQuarantined(uint8_t devAddr) const {
+    if (!m_mutex || xSemaphoreTake(m_mutex, pdMS_TO_TICKS(200)) != pdTRUE) return false;
+    uint8_t targetAddr = (devAddr != 0) ? devAddr : m_defaultDevAddr;
+    bool q = false;
+    if (const DeviceSlot* slot = findSlotByAddr(targetAddr)) {
+        q = (esp_timer_get_time() < slot->quarantineUntilUs);
+    }
+    xSemaphoreGive(m_mutex);
+    return q;
 }
 
 bool P4UsbHostBackend::init() {
@@ -112,7 +224,7 @@ bool P4UsbHostBackend::init() {
 
     // 0. Crear cola de eventos y tarea gestora asíncrona para desacoplar el event loop USB
     if (!m_eventQueue) {
-        m_eventQueue = xQueueCreate(10, sizeof(UsbEvtMsg));
+        m_eventQueue = xQueueCreate(16, sizeof(UsbEvtMsg));
     }
     if (!m_mgrTaskHdl) {
         xTaskCreatePinnedToCore(p4_usb_mgr_task, "usb_mgr_p4", 4096, this, 5, &m_mgrTaskHdl, 0);
@@ -148,20 +260,32 @@ bool P4UsbHostBackend::init() {
         m_cdcDriverInstalled = true;
     }
 
-    // 3. Registrar el canal CDC como driver USB predeterminado
-    registerDriver(getP4UsbCdcChannel());
-
-    // 4. Inicializar el driver HID Host para teclados físicos USB
+    // 3. Inicializar el driver HID Host para teclados físicos USB
     initUsbHidHostP4();
 
     m_initialized = true;
-    ESP_LOGI(TAG, "HAL USB Host P4 inicializado con éxito");
+    ESP_LOGI(TAG, "HAL USB Host P4 inicializado con soporte multi-dispositivo (max=%u)",
+             (unsigned)MAX_USB_DEVICES);
     return true;
 }
 
 void P4UsbHostBackend::deinit() {
     if (!m_initialized) return;
-    handleDeviceDisconnected();
+    if (xSemaphoreTake(m_mutex, pdMS_TO_TICKS(1000)) == pdTRUE) {
+        for (auto& slot : m_slots) {
+            if (slot.inUse) {
+                if (slot.activeDriver) {
+                    slot.activeDriver->onDetach(slot.info);
+                    slot.activeDriver = nullptr;
+                }
+                slot.inUse = false;
+                slot.info = cbdos::usb::UsbDeviceInfo();
+                slot.quarantineUntilUs = 0;
+            }
+        }
+        m_defaultDevAddr = 0;
+        xSemaphoreGive(m_mutex);
+    }
     if (m_mgrTaskHdl) {
         vTaskDelete(m_mgrTaskHdl);
         m_mgrTaskHdl = nullptr;
@@ -191,11 +315,11 @@ bool P4UsbHostBackend::registerDriver(cbdos::usb::IUsbDriver* driver) {
 
     ESP_LOGI(TAG, "Driver USB registrado en HAL: '%s' (prio=%u)", driver->getDriverName(), driver->getPriority());
 
-    // Si ya hay un dispositivo conectado sin driver asignado, intentar match
-    if (m_activeDevice.isConnected && !m_activeDriver) {
-        if (driver->match(m_activeDevice)) {
-            m_activeDriver = driver;
-            driver->onAttach(m_activeDevice);
+    for (auto& slot : m_slots) {
+        if (slot.inUse && slot.info.isConnected && !slot.activeDriver) {
+            if (driver->match(slot.info) && driver->onAttach(slot.info)) {
+                slot.activeDriver = driver;
+            }
         }
     }
 
@@ -207,9 +331,11 @@ bool P4UsbHostBackend::unregisterDriver(cbdos::usb::IUsbDriver* driver) {
     if (!driver) return false;
     if (xSemaphoreTake(m_mutex, pdMS_TO_TICKS(1000)) != pdTRUE) return false;
 
-    if (m_activeDriver == driver) {
-        driver->onDetach(m_activeDevice);
-        m_activeDriver = nullptr;
+    for (auto& slot : m_slots) {
+        if (slot.inUse && slot.activeDriver == driver) {
+            driver->onDetach(slot.info);
+            slot.activeDriver = nullptr;
+        }
     }
 
     auto it = std::find(m_drivers.begin(), m_drivers.end(), driver);
@@ -224,141 +350,279 @@ bool P4UsbHostBackend::unregisterDriver(cbdos::usb::IUsbDriver* driver) {
 }
 
 bool P4UsbHostBackend::isDeviceConnected() const {
-    return m_activeDevice.isConnected;
+    if (!m_mutex || xSemaphoreTake(m_mutex, pdMS_TO_TICKS(200)) != pdTRUE) return false;
+    bool connected = false;
+    for (const auto& slot : m_slots) {
+        if (slot.inUse && slot.info.isConnected) {
+            connected = true;
+            break;
+        }
+    }
+    xSemaphoreGive(m_mutex);
+    return connected;
 }
 
 bool P4UsbHostBackend::getActiveDevice(cbdos::usb::UsbDeviceInfo& outInfo) const {
-    if (m_activeDevice.isConnected) {
-        outInfo = m_activeDevice;
-        return true;
+    if (!m_mutex || xSemaphoreTake(m_mutex, pdMS_TO_TICKS(200)) != pdTRUE) {
+        outInfo = cbdos::usb::UsbDeviceInfo();
+        return false;
     }
+    if (const DeviceSlot* slot = findSlotByAddr(m_defaultDevAddr)) {
+        if (slot->info.isConnected) {
+            outInfo = slot->info;
+            xSemaphoreGive(m_mutex);
+            return true;
+        }
+    }
+    for (const auto& slot : m_slots) {
+        if (slot.inUse && slot.info.isConnected) {
+            outInfo = slot.info;
+            xSemaphoreGive(m_mutex);
+            return true;
+        }
+    }
+    xSemaphoreGive(m_mutex);
     outInfo = cbdos::usb::UsbDeviceInfo();
     return false;
+}
+
+size_t P4UsbHostBackend::getConnectedDevices(std::vector<cbdos::usb::UsbDeviceInfo>& outDevices) const {
+    outDevices.clear();
+    if (!m_mutex || xSemaphoreTake(m_mutex, pdMS_TO_TICKS(200)) != pdTRUE) return 0;
+    for (const auto& slot : m_slots) {
+        if (slot.inUse && slot.info.isConnected) {
+            outDevices.push_back(slot.info);
+        }
+    }
+    xSemaphoreGive(m_mutex);
+    return outDevices.size();
+}
+
+cbdos::usb::IUsbCdcChannel* P4UsbHostBackend::getCdcChannel(uint8_t devAddr) {
+    if (!m_mutex || xSemaphoreTake(m_mutex, pdMS_TO_TICKS(200)) != pdTRUE) return nullptr;
+    uint8_t targetAddr = (devAddr != 0) ? devAddr : m_defaultDevAddr;
+    cbdos::usb::IUsbCdcChannel* ch = nullptr;
+    if (DeviceSlot* slot = findSlotByAddr(targetAddr)) {
+        if (slot->info.isConnected) {
+            ch = &slot->cdcChannel;
+        }
+    }
+    xSemaphoreGive(m_mutex);
+    return ch;
+}
+
+cbdos::usb::IUsbCdcChannel* P4UsbHostBackend::getCdcChannel() {
+    return getCdcChannel(0);
+}
+
+bool P4UsbHostBackend::setDefaultDevice(uint8_t devAddr) {
+    if (!m_mutex || xSemaphoreTake(m_mutex, pdMS_TO_TICKS(200)) != pdTRUE) return false;
+    bool ok = false;
+    if (DeviceSlot* slot = findSlotByAddr(devAddr)) {
+        if (slot->info.isConnected) {
+            m_defaultDevAddr = devAddr;
+            ok = true;
+            ESP_LOGI(TAG, "Dispositivo USB por defecto cambiado a addr=%u (%s)",
+                     (unsigned)devAddr, slot->info.product);
+        }
+    }
+    xSemaphoreGive(m_mutex);
+    return ok;
+}
+
+uint8_t P4UsbHostBackend::getDefaultDeviceAddr() const {
+    if (!m_mutex || xSemaphoreTake(m_mutex, pdMS_TO_TICKS(200)) != pdTRUE) return 0;
+    uint8_t addr = m_defaultDevAddr;
+    xSemaphoreGive(m_mutex);
+    return addr;
 }
 
 void P4UsbHostBackend::registerEventCallback(cbdos::usb::UsbEventCallback callback) {
     m_eventCb = callback;
 }
 
-cbdos::usb::IUsbCdcChannel* P4UsbHostBackend::getCdcChannel() {
-    return getP4UsbCdcChannel();
-}
-
-void P4UsbHostBackend::handleDeviceConnected(uint16_t vid, uint16_t pid, uint8_t dev_class) {
+void P4UsbHostBackend::handleDeviceConnected(uint16_t vid, uint16_t pid, uint8_t dev_class,
+                                             uint8_t dev_addr, uint8_t hub_port,
+                                             const char* manufacturer, const char* product, const char* serial) {
     if (xSemaphoreTake(m_mutex, pdMS_TO_TICKS(1000)) != pdTRUE) return;
 
-    bool wasQuarantined = isQuarantined();
+    DeviceSlot* slot = allocateSlot(dev_addr);
+    if (!slot) {
+        ESP_LOGE(TAG, "Pool de dispositivos USB lleno (max=%u), ignorando addr=%u",
+                 (unsigned)MAX_USB_DEVICES, (unsigned)dev_addr);
+        xSemaphoreGive(m_mutex);
+        return;
+    }
 
-    m_activeDevice.vid = vid;
-    m_activeDevice.pid = pid;
-    m_activeDevice.isConnected = true;
-    m_activeDevice.role = cbdos::usb::DeviceRole::Unassigned;
+    bool wasQuarantined = (esp_timer_get_time() < slot->quarantineUntilUs);
+    if (slot->inUse && slot->activeDriver) {
+        slot->activeDriver->onDetach(slot->info);
+        slot->activeDriver = nullptr;
+    }
+
+    slot->inUse = true;
+    slot->info = cbdos::usb::UsbDeviceInfo();
+    slot->info.vid = vid;
+    slot->info.pid = pid;
+    slot->info.devAddr = dev_addr;
+    slot->info.hubPort = hub_port;
+    slot->info.isConnected = true;
+    slot->info.role = cbdos::usb::DeviceRole::Unassigned;
+
+    if (serial && serial[0]) {
+        strncpy(slot->info.serialNumber, serial, sizeof(slot->info.serialNumber) - 1);
+    }
 
     bool isKnownSerial = false;
     if (vid == 0x303A) {
-        strncpy(m_activeDevice.manufacturer, "Espressif Systems", sizeof(m_activeDevice.manufacturer) - 1);
-        if (pid == 0x1001) {
-            strncpy(m_activeDevice.product, "ESP32 USB-Serial-JTAG", sizeof(m_activeDevice.product) - 1);
+        strncpy(slot->info.manufacturer, (manufacturer && manufacturer[0]) ? manufacturer : "Espressif Systems",
+                sizeof(slot->info.manufacturer) - 1);
+        if (product && product[0]) {
+            strncpy(slot->info.product, product, sizeof(slot->info.product) - 1);
+        } else if (pid == 0x1001) {
+            strncpy(slot->info.product, "ESP32 USB-Serial-JTAG", sizeof(slot->info.product) - 1);
         } else if (pid == 0x0002) {
-            strncpy(m_activeDevice.product, "ESP32-S2 USB CDC", sizeof(m_activeDevice.product) - 1);
+            strncpy(slot->info.product, "ESP32-S2 USB CDC", sizeof(slot->info.product) - 1);
         } else {
-            strncpy(m_activeDevice.product, "Dispositivo Espressif", sizeof(m_activeDevice.product) - 1);
+            strncpy(slot->info.product, "Dispositivo Espressif", sizeof(slot->info.product) - 1);
         }
         isKnownSerial = true;
     } else if (vid == 0x10C4) {
-        strncpy(m_activeDevice.manufacturer, "Silicon Labs", sizeof(m_activeDevice.manufacturer) - 1);
-        strncpy(m_activeDevice.product, "CP210x UART Bridge", sizeof(m_activeDevice.product) - 1);
+        strncpy(slot->info.manufacturer, (manufacturer && manufacturer[0]) ? manufacturer : "Silicon Labs",
+                sizeof(slot->info.manufacturer) - 1);
+        strncpy(slot->info.product, (product && product[0]) ? product : "CP210x UART Bridge",
+                sizeof(slot->info.product) - 1);
         isKnownSerial = true;
     } else if (vid == 0x1A86) {
-        strncpy(m_activeDevice.manufacturer, "Winchiphead", sizeof(m_activeDevice.manufacturer) - 1);
-        strncpy(m_activeDevice.product, "CH340 Serial Converter", sizeof(m_activeDevice.product) - 1);
+        strncpy(slot->info.manufacturer, (manufacturer && manufacturer[0]) ? manufacturer : "Winchiphead",
+                sizeof(slot->info.manufacturer) - 1);
+        strncpy(slot->info.product, (product && product[0]) ? product : "CH340 Serial Converter",
+                sizeof(slot->info.product) - 1);
         isKnownSerial = true;
     } else if (vid == 0x0403) {
-        strncpy(m_activeDevice.manufacturer, "FTDI", sizeof(m_activeDevice.manufacturer) - 1);
-        strncpy(m_activeDevice.product, "FT232 / FTDI Serial", sizeof(m_activeDevice.product) - 1);
+        strncpy(slot->info.manufacturer, (manufacturer && manufacturer[0]) ? manufacturer : "FTDI",
+                sizeof(slot->info.manufacturer) - 1);
+        strncpy(slot->info.product, (product && product[0]) ? product : "FT232 / FTDI Serial",
+                sizeof(slot->info.product) - 1);
         isKnownSerial = true;
     } else {
-        strncpy(m_activeDevice.manufacturer, "Desconocido", sizeof(m_activeDevice.manufacturer) - 1);
-        snprintf(m_activeDevice.product, sizeof(m_activeDevice.product), "USB %04X:%04X", vid, pid);
+        strncpy(slot->info.manufacturer, (manufacturer && manufacturer[0]) ? manufacturer : "Desconocido",
+                sizeof(slot->info.manufacturer) - 1);
+        if (product && product[0]) {
+            strncpy(slot->info.product, product, sizeof(slot->info.product) - 1);
+        } else {
+            snprintf(slot->info.product, sizeof(slot->info.product), "USB %04X:%04X", vid, pid);
+        }
     }
 
     if (dev_class == 0x02 || isKnownSerial) {
-        m_activeDevice.devClass = cbdos::usb::DeviceClass::CdcAcm;
+        slot->info.devClass = cbdos::usb::DeviceClass::CdcAcm;
     } else if (dev_class == 0xFF) {
-        m_activeDevice.devClass = cbdos::usb::DeviceClass::VendorSpecific;
+        slot->info.devClass = cbdos::usb::DeviceClass::VendorSpecific;
     } else if (dev_class == 0x08) {
-        m_activeDevice.devClass = cbdos::usb::DeviceClass::MassStorage;
+        slot->info.devClass = cbdos::usb::DeviceClass::MassStorage;
     } else if (dev_class == 0x03) {
-        m_activeDevice.devClass = cbdos::usb::DeviceClass::Hid;
+        slot->info.devClass = cbdos::usb::DeviceClass::Hid;
     } else {
-        m_activeDevice.devClass = cbdos::usb::DeviceClass::Unknown;
+        slot->info.devClass = cbdos::usb::DeviceClass::Unknown;
     }
 
-    ESP_LOGI(TAG, "Dispositivo Conectado: %s %s (VID:0x%04X, PID:0x%04X, Cuarentena=%s)",
-             m_activeDevice.manufacturer, m_activeDevice.product, vid, pid,
+    ESP_LOGI(TAG, "Dispositivo Conectado [addr=%u, port=%u]: %s %s (VID:0x%04X, PID:0x%04X, Serial:%s, Cuarentena=%s)",
+             (unsigned)dev_addr, (unsigned)hub_port,
+             slot->info.manufacturer, slot->info.product, vid, pid,
+             slot->info.serialNumber[0] ? slot->info.serialNumber : "-",
              wasQuarantined ? "SI" : "NO");
 
-    m_activeDriver = nullptr;
     for (auto* driver : m_drivers) {
-        if (driver->match(m_activeDevice)) {
-            ESP_LOGI(TAG, "Asignando driver '%s' a dispositivo", driver->getDriverName());
-            m_activeDriver = driver;
-            if (driver->onAttach(m_activeDevice)) {
+        if (driver->match(slot->info)) {
+            ESP_LOGI(TAG, "Asignando driver '%s' a dispositivo addr=%u",
+                     driver->getDriverName(), (unsigned)dev_addr);
+            if (driver->onAttach(slot->info)) {
+                slot->activeDriver = driver;
                 break;
-            } else {
-                m_activeDriver = nullptr;
             }
         }
     }
 
-    cbdos::usb::UsbEventCause cause = wasQuarantined ? 
-        cbdos::usb::UsbEventCause::TargetResetInduced : 
-        cbdos::usb::UsbEventCause::PhysicalHotPlug;
-
-    if (m_eventCb) {
-        m_eventCb(m_activeDevice, true, cause);
+    if (!slot->activeDriver && slot->cdcChannel.match(slot->info)) {
+        ESP_LOGI(TAG, "Asignando canal CDC del slot a dispositivo addr=%u", (unsigned)dev_addr);
+        if (slot->cdcChannel.onAttach(slot->info)) {
+            slot->activeDriver = &slot->cdcChannel;
+        }
     }
 
+    reassignDefaultDeviceLocked();
+
+    cbdos::usb::UsbDeviceInfo infoCopy = slot->info;
+    cbdos::usb::UsbEventCause cause = wasQuarantined ?
+        cbdos::usb::UsbEventCause::TargetResetInduced :
+        cbdos::usb::UsbEventCause::PhysicalHotPlug;
+    auto cb = m_eventCb;
+
     xSemaphoreGive(m_mutex);
+
+    if (cb) {
+        cb(infoCopy, true, cause);
+    }
 }
 
-void P4UsbHostBackend::handleDeviceDisconnected() {
+void P4UsbHostBackend::handleDeviceDisconnected(uint8_t dev_addr) {
     if (xSemaphoreTake(m_mutex, pdMS_TO_TICKS(1000)) != pdTRUE) return;
 
-    if (!m_activeDevice.isConnected) {
+    uint8_t targetAddr = (dev_addr != 0) ? dev_addr : m_defaultDevAddr;
+    DeviceSlot* slot = findSlotByAddr(targetAddr);
+    if (!slot || !slot->info.isConnected) {
         xSemaphoreGive(m_mutex);
         return;
     }
 
-    if (isQuarantined()) {
-        ESP_LOGW(TAG, "Desconexión detectada bajo cuarentena: ignorando falso disconnect para mantener sesión");
+    if (esp_timer_get_time() < slot->quarantineUntilUs) {
+        ESP_LOGW(TAG, "Desconexión detectada bajo cuarentena en addr=%u: ignorando falso disconnect para mantener sesión",
+                 (unsigned)targetAddr);
         xSemaphoreGive(m_mutex);
         return;
     }
 
-    ESP_LOGW(TAG, "Dispositivo USB desconectado físicamente (VID:0x%04X PID:0x%04X)",
-             m_activeDevice.vid, m_activeDevice.pid);
+    ESP_LOGW(TAG, "Dispositivo USB desconectado físicamente (addr=%u, VID:0x%04X PID:0x%04X)",
+             (unsigned)targetAddr, slot->info.vid, slot->info.pid);
 
-    if (m_activeDriver) {
-        m_activeDriver->onDetach(m_activeDevice);
-        m_activeDriver = nullptr;
+    cbdos::usb::UsbDeviceInfo infoCopy = slot->info;
+    if (slot->activeDriver) {
+        slot->activeDriver->onDetach(slot->info);
+        slot->activeDriver = nullptr;
     }
 
-    if (m_eventCb) {
-        m_eventCb(m_activeDevice, false, cbdos::usb::UsbEventCause::PhysicalHotPlug);
+    slot->inUse = false;
+    slot->info = cbdos::usb::UsbDeviceInfo();
+    slot->quarantineUntilUs = 0;
+
+    if (m_defaultDevAddr == targetAddr) {
+        m_defaultDevAddr = 0;
+        reassignDefaultDeviceLocked();
     }
 
-    m_activeDevice = cbdos::usb::UsbDeviceInfo();
+    auto cb = m_eventCb;
     xSemaphoreGive(m_mutex);
+
+    if (cb) {
+        cb(infoCopy, false, cbdos::usb::UsbEventCause::PhysicalHotPlug);
+    }
 }
 
-void P4UsbHostBackend::postEvent(bool connected, uint16_t vid, uint16_t pid, uint8_t dev_class) {
+void P4UsbHostBackend::postEvent(bool connected, uint16_t vid, uint16_t pid, uint8_t dev_class,
+                                 uint8_t dev_addr, uint8_t hub_port,
+                                 const char* manufacturer, const char* product, const char* serial) {
     if (!m_eventQueue) return;
-    UsbEvtMsg msg;
+    UsbEvtMsg msg = {};
     msg.type = connected ? EVT_CONNECTED : EVT_DISCONNECTED;
     msg.vid = vid;
     msg.pid = pid;
     msg.dev_class = dev_class;
+    msg.dev_addr = dev_addr;
+    msg.hub_port = hub_port;
+    if (manufacturer) strncpy(msg.manufacturer, manufacturer, sizeof(msg.manufacturer) - 1);
+    if (product) strncpy(msg.product, product, sizeof(msg.product) - 1);
+    if (serial) strncpy(msg.serial, serial, sizeof(msg.serial) - 1);
     xQueueSend(m_eventQueue, &msg, 0);
 }
 

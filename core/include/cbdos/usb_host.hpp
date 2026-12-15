@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <functional>
 #include <string>
+#include <vector>
 #include "cbdos/serial.hpp"
 
 namespace cbdos {
@@ -50,6 +51,8 @@ struct UsbDeviceInfo {
     char manufacturer[32] = {0};
     char product[32] = {0};
     char serialNumber[32] = {0};
+    uint8_t devAddr = 0;        // Dirección USB asignada por el Host (1..127)
+    uint8_t hubPort = 0;        // Puerto físico del hub padre (0 si es root port)
     bool isConnected = false;
 };
 
@@ -114,6 +117,32 @@ public:
 
     virtual bool isDeviceConnected() const = 0;
     virtual bool getActiveDevice(UsbDeviceInfo& outInfo) const = 0; // Copia segura, no puntero dangling
+
+    // Soporte multi-dispositivo (Hub USB): implementaciones por defecto retrocompatibles
+    virtual size_t getConnectedDevices(std::vector<UsbDeviceInfo>& outDevices) const {
+        outDevices.clear();
+        UsbDeviceInfo dev;
+        if (getActiveDevice(dev) && dev.isConnected) {
+            outDevices.push_back(dev);
+            return 1;
+        }
+        return 0;
+    }
+    virtual IUsbCdcChannel* getCdcChannel(uint8_t devAddr) {
+        UsbDeviceInfo dev;
+        if (getActiveDevice(dev) && dev.isConnected && (devAddr == 0 || dev.devAddr == devAddr)) {
+            return getCdcChannel();
+        }
+        return nullptr;
+    }
+    virtual bool setDefaultDevice(uint8_t devAddr) {
+        UsbDeviceInfo dev;
+        return (getActiveDevice(dev) && dev.isConnected && dev.devAddr == devAddr);
+    }
+    virtual uint8_t getDefaultDeviceAddr() const {
+        UsbDeviceInfo dev;
+        return (getActiveDevice(dev) && dev.isConnected) ? dev.devAddr : 0;
+    }
 
     virtual void registerEventCallback(UsbEventCallback callback) = 0;
     virtual IUsbCdcChannel* getCdcChannel() = 0;
