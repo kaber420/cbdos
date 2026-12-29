@@ -32,6 +32,7 @@ public:
     std::shared_ptr<BaseView> getCurrentView() const;
 
     void openDashboard();
+    void openAppDrawer();
     void openTableHubKds();
     void openTableHubTabletop();
     void toggleQuickSettings() { closeKeyboard(); QuickSettingsPanel::toggle(); }
@@ -61,6 +62,7 @@ private:
 
     void syncOrientation(ViewOrientation orientation);
     HeaderLayoutResolved resolveHeaderLayout() const;
+    void rebuildHeaderRail();
     void updateHeaderForStack();
     void onThemeChanged(cbdos::theme::ThemeType theme, const cbdos::theme::ThemePalette& palette);
 

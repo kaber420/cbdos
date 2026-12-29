@@ -1,4 +1,8 @@
 #include "UIManager.hpp"
+#include "AppRegistry.hpp"
+#include "ShellLayoutManager.hpp"
+#include "views/AppDrawerView.hpp"
+#include "cbdos/language.hpp"
 #include "UiMetrics.hpp"
 #include "WallpaperManager.h"
 #include "components/AnimatedWallpaper.hpp"
@@ -121,9 +125,11 @@ bool UIManager::init(lv_obj_t* rootScreen) {
         cbdos::system::log(cbdos::system::LogLevel::Error, TAG, "Error inicializando HeaderBar");
         return false;
     }
-    m_headerBar.setOnHomeCallback([this]() {
-        this->returnToRootView();
+    ShellLayoutManager::getInstance().load();
+    ShellLayoutManager::getInstance().registerChangeCallback([this]() {
+        this->rebuildHeaderRail();
     });
+    rebuildHeaderRail();
 #if !CBDOS_FEATURE_KIOSK_LOCK
     m_headerBar.setOnClickCallback([this]() {
         this->toggleQuickSettings();
@@ -526,17 +532,101 @@ void UIManager::syncOrientation(ViewOrientation orientation) {
     }
 }
 
+void UIManager::rebuildHeaderRail() {
+    auto& registry = AppRegistry::getInstance();
+    registry.initSystemApps();
+
+    const auto& entries = ShellLayoutManager::getInstance().getRailEntries();
+    std::vector<RailItem> items;
+    items.reserve(entries.size());
+
+    for (const auto& entryId : entries) {
+        if (entryId == ShellLayoutManager::RAIL_SYS_HOME) {
+            items.push_back({
+                entryId,
+                LV_SYMBOL_HOME,
+                0,
+                [this]() { this->returnToRootView(); }
+            });
+        } else if (entryId == ShellLayoutManager::RAIL_SYS_APPS) {
+            items.push_back({
+                entryId,
+                LV_SYMBOL_LIST,
+                0,
+                [this]() { this->openAppDrawer(); }
+            });
+        } else if (entryId == ShellLayoutManager::RAIL_SYS_SETTINGS) {
+#if !CBDOS_FEATURE_KIOSK_LOCK
+            items.push_back({
+                entryId,
+                LV_SYMBOL_SETTINGS,
+                0,
+                [this]() {
+                    if (!m_viewStack.empty() && m_viewStack.back() &&
+                        m_viewStack.back()->getViewName() == cbdos::lang::tr(cbdos::lang::StrId::STR_CFG_TITLE)) {
+                        return;
+                    }
+                    const auto* app = AppRegistry::getInstance().findApp("config");
+                    if (app && app->launchAction) {
+                        app->launchAction();
+                    }
+                }
+            });
+#endif
+        } else {
+            const AppDescriptor* app = registry.findApp(entryId);
+            if (!app) continue;
+            std::string sym = app->icon.fallbackSymbol.empty() ? LV_SYMBOL_FILE : app->icon.fallbackSymbol;
+            std::string appTitle = app->title;
+            auto launch = app->launchAction;
+            items.push_back({
+                app->id,
+                sym,
+                app->accentColor,
+                [this, appTitle, launch]() {
+                    if (!m_viewStack.empty() && m_viewStack.back() &&
+                        m_viewStack.back()->getViewName() == appTitle) {
+                        return;
+                    }
+                    if (launch) {
+                        launch();
+                    }
+                }
+            });
+        }
+    }
+
+    m_headerBar.setRailItems(items);
+    updateHeaderForStack();
+}
+
 void UIManager::updateHeaderForStack() {
     if (m_viewStack.size() > 1 && m_viewStack.back()) {
-        m_headerBar.setTitle(m_viewStack.back()->getViewName().c_str());
-        m_headerBar.showHomeButton(true);
+        const auto& viewName = m_viewStack.back()->getViewName();
+        m_headerBar.setTitle(viewName.c_str());
+
+        if (viewName == "Apps") {
+            m_headerBar.setActiveRailItem(ShellLayoutManager::RAIL_SYS_APPS);
+        } else if (viewName == cbdos::lang::tr(cbdos::lang::StrId::STR_CFG_TITLE)) {
+            m_headerBar.setActiveRailItem(ShellLayoutManager::RAIL_SYS_SETTINGS);
+        } else {
+            std::string matchedId;
+            for (const auto& app : AppRegistry::getInstance().getVisibleApps()) {
+                if (app.title == viewName) {
+                    matchedId = app.id;
+                    break;
+                }
+            }
+            m_headerBar.setActiveRailItem(matchedId);
+        }
+
         m_headerBar.showBackButton(true,
             [this]() { this->popView(false); },
             [this]() { this->popView(true); }
         );
     } else {
         m_headerBar.setTitle("CBDos");
-        m_headerBar.showHomeButton(false);
+        m_headerBar.setActiveRailItem(ShellLayoutManager::RAIL_SYS_HOME);
         m_headerBar.showBackButton(false);
     }
 }
@@ -647,6 +737,14 @@ void UIManager::openDashboard() {
 #if CBDOS_FEATURE_DASHBOARD
     switchView(std::make_shared<DashboardView>());
 #endif
+}
+
+void UIManager::openAppDrawer() {
+    if (!m_viewStack.empty() && m_viewStack.back() &&
+        m_viewStack.back()->getViewName() == "Apps") {
+        return;
+    }
+    pushView(std::make_shared<AppDrawerView>());
 }
 
 void UIManager::openTableHubKds() {

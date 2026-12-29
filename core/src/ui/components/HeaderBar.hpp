@@ -1,6 +1,8 @@
 #pragma once
 #include <lvgl.h>
 #include <functional>
+#include <string>
+#include <vector>
 #include "cbdos/theme.hpp"
 
 namespace cbdos {
@@ -21,6 +23,13 @@ enum class HeaderLayoutResolved : uint8_t {
     SideBarOverlay = 2
 };
 
+struct RailItem {
+    std::string id;
+    std::string symbol;
+    uint32_t accentColor = 0; // 0 = usa color por defecto del tema
+    std::function<void()> onClick;
+};
+
 class HeaderBar {
 public:
     using ClickCallback = std::function<void()>;
@@ -34,10 +43,10 @@ public:
     void updateBluetoothStatus();
     void onThemeChanged(cbdos::theme::ThemeType theme, const cbdos::theme::ThemePalette& palette);
     void setOnClickCallback(ClickCallback cb);
-    void setOnHomeCallback(ClickCallback cb);
+    void setRailItems(const std::vector<RailItem>& items);
+    void setActiveRailItem(const std::string& id);
     void setTitle(const char* title);
     void showBackButton(bool show, ClickCallback onBack = nullptr, ClickCallback onForceClose = nullptr);
-    void showHomeButton(bool show);
     void showWifi(bool show);
     void setRightAction(const char* label, ClickCallback onAction);
     void clearRightAction();
@@ -60,7 +69,7 @@ public:
 
 private:
     static void eventHandler(lv_event_t* e);
-    static void homeBtnEventHandler(lv_event_t* e);
+    static void railItemEventHandler(lv_event_t* e);
     static void backBtnEventHandler(lv_event_t* e);
     static void backBtnTimerCallback(lv_timer_t* t);
     static void rightActionEventHandler(lv_event_t* e);
@@ -74,26 +83,40 @@ private:
 
     void resetOverlayAutoHideTimer();
     void cancelOverlayAutoHideTimer();
+    void rebuildRailButtons();
     void applyRailVisualStyle();
+    void applyRailButtonStyle(lv_obj_t* btn, int32_t size, int32_t radius, bool active);
+    void updateRailActiveState();
     bool isSideBarLayout() const {
         return m_layout == HeaderLayoutResolved::SideBarDocked ||
                m_layout == HeaderLayoutResolved::SideBarOverlay;
     }
+
+    struct RailButtonSlot {
+        std::string id;
+        std::string symbol;
+        uint32_t accentColor = 0;
+        std::function<void()> onClick;
+        lv_obj_t* btn = nullptr;
+        lv_obj_t* lbl = nullptr;
+    };
 
     lv_obj_t* m_parentScreen;
     lv_obj_t* m_container;
     lv_obj_t* m_leftBox;
     lv_obj_t* m_centerBox;
     lv_obj_t* m_rightBox;
+    lv_obj_t* m_railSpacer;
     lv_obj_t* m_railMarker;
     lv_obj_t* m_overlayBackdrop;
     lv_obj_t* m_edgeHandle;
     lv_obj_t* m_edgePill;
 
     lv_obj_t* m_labelTitle;
-    lv_obj_t* m_btnHome;
     lv_obj_t* m_btnBack;
     lv_obj_t* m_lblBack;
+    std::vector<RailButtonSlot> m_railSlots;
+    std::string m_activeRailItemId;
     lv_obj_t* m_labelClock;
     lv_obj_t* m_labelEthernet;
     lv_obj_t* m_labelWifi;
@@ -109,7 +132,6 @@ private:
 
     bool m_backLongPressed;
     bool m_backVisible;
-    bool m_homeVisible;
     bool m_barVisible;
     bool m_overlayOpen;
     bool m_edgeHandleAllowed;
@@ -118,7 +140,6 @@ private:
     int32_t m_reservedWidth;
 
     ClickCallback m_onClickCb;
-    ClickCallback m_onHomeCb;
     ClickCallback m_onBackCb;
     ClickCallback m_onForceCloseCb;
     ClickCallback m_onRightActionCb;

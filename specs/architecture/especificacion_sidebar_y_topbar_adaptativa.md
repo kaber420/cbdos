@@ -1,9 +1,9 @@
 # Especificación Técnica: Barra Adaptativa (`TopBar` / `SideBar` Fija / `SideBar` Overlay) y Vistas Split-Pane
 
 **Proyecto:** CBDos (Core UI)  
-**Versión:** 1.1  
+**Versión:** 1.2  
 **Fecha:** Diciembre 2026  
-**Estado:** Especificación Propuesta (Pendiente de Implementación)  
+**Estado:** Implementada (Fase 1 + Rediseño Proporcional del Rail)  
 **Referencia previa:** [`especificacion_modos_vista_adaptativos_y_redisenio_headerbar.md`](file:///home/kaber420/Documentos/proyectos/cbdos/specs/architecture/especificacion_modos_vista_adaptativos_y_redisenio_headerbar.md)  
 **Referencia visual del rail lateral:** [`references/tessera-deck/esp/main/ui/ui.cpp`](file:///home/kaber420/Documentos/proyectos/cbdos/references/tessera-deck/esp/main/ui/ui.cpp) *(solo lenguaje visual del rail limpio; colores e identidad gobernados por `ThemeEngine` de CBDos)*
 
@@ -52,34 +52,32 @@ Se definen dos niveles de abstracción:
 
 En [`HeaderBar.hpp`](file:///home/kaber420/Documentos/proyectos/cbdos/core/src/ui/components/HeaderBar.hpp) / [`HeaderBar.cpp`](file:///home/kaber420/Documentos/proyectos/cbdos/core/src/ui/components/HeaderBar.cpp), el mismo contenedor `m_container` cambia entre `LV_FLEX_FLOW_ROW` (`TopBar`) y `LV_FLEX_FLOW_COLUMN` (`SideBarDocked` / `SideBarOverlay`).
 
-### 3.1 Dimensiones y Acabado Visual
+### 3.1 Dimensiones Proporcionales y Acabado Visual (`UiMetrics`)
 
-| Parámetro | `TopBar` (actual) | `SideBar` (`ViewMode::Translucent`) | `SideBar` (`ViewMode::Solid`) |
-| :--- | :--- | :--- | :--- |
-| **Ancho** | `94%` (`Translucent`) / `100%` (`Solid`/RED) | `58 px` (Wide) / `52 px` (compacta) | `56 px` (Wide) / `50 px` (compacta) |
-| **Alto** | `34–44 px` | `screenHeight - 16 px` (isla vertical centrada, `X = 8`) | `100%` (`screenHeight`, acoplada a `X = 0, Y = 0`) |
-| **Radio / Borde** | `14 px` (`Translucent`) / `0 px` (`Solid`) | `14 px` (isla flotante) | `0 px` con borde derecho `1 px` |
+En lugar de tablas fijas por resolución, la `SideBar` se dimensiona de forma **proporcional con límites ergonómicos (`clamp`)** desde [`UiMetrics.hpp`](file:///home/kaber420/Documentos/proyectos/cbdos/core/src/ui/UiMetrics.hpp):
 
-*(En `CONFIG_CBDOS_PROFILE_RED`, la `SideBar` mantiene estética táctica opaca `#0A0A0A`, borde `1 px` `#330005` en el lado derecho y `radius = 0`).*
+| Parámetro | Fórmula / Regla | Comportamiento (`SideBarDocked` y `SideBarOverlay`) |
+| :--- | :--- | :--- |
+| **Ancho del rail (`railW`)** | `clamp(width × 8.5%, 56 px, 92 px)` | Ej.: `87 px` en `1024×600`, `68 px` en `800×480`, `56 px` en compactas (`480`/`320`). |
+| **Alto y anclaje** | `100%` (`lv_pct(100)`), `X = 0, Y = 0` | Rail sólido/translúcido de altura completa pegado al borde izquierdo (`radius = 0`), con borde separador derecho de `1 px` (`LV_BORDER_SIDE_RIGHT`) y `shadow_width = 0`. |
+| **Botones del rail** | `btnSize = railW × 65%`, `radius = max(8, btnSize / 3)` | Cuadrados redondeados (*squircle*), sin borde; fondo transparente en reposo y tono elevado (`palette.panelBorder`) en estado activo. |
+| **Separación (`pad_row`)** | `max(6, railW / 10)` | Espaciado uniforme entre controles de navegación. |
+| **Marcador lateral activo** | `ancho = max(3, railW / 20)`, `alto = btnSize × 66%` | Píldora vertical (`palette.accent` / `#EF4444` en RED) pegada a `X = 0` y alineada dinámicamente al centro del botón activo. |
+| **Opacidad** | `Solid`: `LV_OPA_COVER` / `Translucent`: `LV_OPA_80` (`LV_OPA_90` en overlay) | Identidad gobernada por `ThemeEngine`; en `CONFIG_CBDOS_PROFILE_RED` se mantiene `#0A0A0A` opaco con borde derecho `#330005`. |
 
-**Lenguaje visual del rail (sin alterar los temas de CBDos):**
-- Superficie plana sin sombras pesadas (`shadow_width = 0`), contraste limpio entre fondo del rail, botones activos y borde separador usando la paleta activa de `ThemeEngine`.
-- **Marcador lateral activo (`m_railMarker`):** pequeña barra vertical de acento (`3 px` de ancho, `palette.accent` / `palette.primary`) junto al botón o estado activo para lectura rápida.
-- Botones táctiles cuadrados/compactos bien centrados (`40–44 px`), sin texto recortado.
+### 3.2 Estructura Interna de la `SideBar` (Minimalista y Extensible)
 
-### 3.2 Estructura Interna de la `SideBar`
+El rail vertical (`LV_FLEX_FLOW_COLUMN`) usa un espaciador elástico (`flex_grow = 1`) para separar limpiamente dos bloques principales:
 
-El flujo vertical (`LV_FLEX_FLOW_COLUMN`, `LV_FLEX_ALIGN_SPACE_BETWEEN`) organiza los controles en dos bloques principales:
+1. **Bloque Superior (Navegación en orden fijo):**
+   - **Botón Atrás (`Back`):** En la posición superior cuando `m_viewStack.size() > 1` (icono `LV_SYMBOL_LEFT`, conservando pulsación larga de `1000 ms` para `onForceCloseCb`).
+   - **Botón Inicio (`Home`):** Siempre visible en modo `SideBar`; marcado como activo en el Dashboard y atenuado cuando hay una app abierta.
+   - **Botón Configuración (`Settings`):** Acceso directo (`LV_SYMBOL_SETTINGS`) que abre `ConfigView` (respetando `LockPolicy::SettingsOnly`) cuando `!CBDOS_FEATURE_KIOSK_LOCK`, marcado activo al estar en Configuración.
+   - *(Extensibilidad futura para perfiles MCU dedicados)*: El bloque de navegación está preparado para alojar accesos directos fijos de aplicaciones en sistemas embebidos que solo operen con un conjunto reducido de vistas.
 
-1. **Bloque Superior (Navegación):**
-   - **Botón Inicio (`Home`):** Icono táctil (`LV_SYMBOL_HOME`, área `42×42 px`). Al pulsar, regresa a la vista raíz (`openDashboard()`). Se atenúa u oculta si ya estamos en la vista raíz.
-   - **Botón Atrás (`Back`):** Visible cuando `m_viewStack.size() > 1` (reutiliza `m_btnBack` en formato compacto `LV_SYMBOL_LEFT` y conserva íntegra la pulsación larga `m_backLongPressTimer` para `onForceCloseCb`).
-   - **Acción contextual (`m_btnRightAction`):** Si la vista activa registra una acción con `setRightAction()`, se muestra como botón compacto debajo de Atrás/Inicio.
-
-2. **Bloque Inferior (Estado y Quick Settings):**
-   - **Iconos de conectividad:** `m_labelWifi`, `m_labelEthernet`, `m_labelBluetooth`, `m_labelKeyboard` apilados en columna o en una mini-rejilla 2×2 compacta.
-   - **Reloj (`m_labelClock`):** Formato compacto `HH:MM` (fuente `12 px` o apilado `HH` / `MM` según ancho de la barra).
-   - **Acceso a `QuickSettingsPanel`:** Tocar el bloque de estado/reloj (o el fondo del rail) dispara `m_onClickCb` (y mantiene `m_staffPinTimer` cuando `CBDOS_FEATURE_STAFF_PIN` está activo).
+2. **Bloque Inferior Agrupado al Pie (Estado y Reloj):**
+   - **Iconos de conectividad (`m_rightBox`):** `m_labelWifi`, `m_labelEthernet`, `m_labelBluetooth`, `m_labelKeyboard` (y acción contextual `m_btnRightAction` si una vista la registra) centrados en `LV_FLEX_FLOW_ROW_WRAP` justo encima del reloj.
+   - **Reloj (`m_labelClock`):** Formato `HH:MM` con tamaño de fuente seleccionado proporcionalmente a `railW` (`20 px` / `16 px` / `14 px` según disponibilidad del target) y toque directo a `QuickSettingsPanel`.
 
 ---
 

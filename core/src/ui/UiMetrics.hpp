@@ -47,6 +47,58 @@ struct UiMetrics {
         return std::min<int32_t>(static_cast<int32_t>(height) - 24, tallLimit);
     }
 
+    static int32_t clampPct(int32_t base, int32_t permille, int32_t minVal, int32_t maxVal) {
+        return std::clamp<int32_t>((base * permille) / 1000, minVal, maxVal);
+    }
+
+    int32_t sidebarWidth() const {
+        return clampPct(width, 85, 56, 92);
+    }
+
+    int32_t sidebarButtonSize() const {
+        return (sidebarWidth() * 65) / 100;
+    }
+
+    int32_t sidebarButtonRadius() const {
+        return std::max<int32_t>(8, sidebarButtonSize() / 3);
+    }
+
+    int32_t sidebarButtonGap() const {
+        return std::max<int32_t>(6, sidebarWidth() / 10);
+    }
+
+    int32_t sidebarMarkerWidth() const {
+        return std::max<int32_t>(3, sidebarWidth() / 20);
+    }
+
+    int32_t sidebarMarkerHeight() const {
+        return (sidebarButtonSize() * 66) / 100;
+    }
+
+    int32_t sidebarPadVer() const {
+        return clampPct(height, 25, 8, 18);
+    }
+
+    int32_t appGridIconSize() const {
+        return clampPct(std::min(width, height), 155, 56, 84);
+    }
+
+    int32_t appGridItemWidth() const {
+        return (appGridIconSize() * 155) / 100;
+    }
+
+    int32_t appGridIconRadius() const {
+        return std::max<int32_t>(14, (appGridIconSize() * 28) / 100);
+    }
+
+    int32_t appGridGlyphSize() const {
+        return (appGridIconSize() * 56) / 100;
+    }
+
+    int32_t appGridGap() const {
+        return clampPct(width, 20, 8, 18);
+    }
+
     int32_t keyboardHeight() const {
         int32_t h = (static_cast<int32_t>(height) * 35) / 100;
         return std::clamp<int32_t>(h, 140, 260);
