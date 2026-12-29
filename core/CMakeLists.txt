@@ -97,6 +97,7 @@ set(CORE_SRCS
     "src/ui/views/LuappView.cpp"
     "src/ui/views/PowerConfigView.cpp"
     "src/ui/views/SecurityConfigView.cpp"
+    "src/ui/views/ShellConfigView.cpp"
     "src/system/storage.cpp"
     "src/system/urm.cpp"
     "src/system/audio.cpp"

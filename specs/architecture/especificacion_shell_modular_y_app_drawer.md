@@ -56,3 +56,13 @@ El gestor [`ShellLayoutManager`](file:///home/kaber420/Documentos/proyectos/cbdo
 - Conserva `m_btnBack` en la posición superior (índice 0) cuando `m_viewStack.size() > 1`, con pulsación larga para cierre forzado.
 - Mantiene el marcador vertical activo (`m_railMarker`) alineado dinámicamente al elemento activo (o a `m_btnBack` si la vista actual no está anclada en el rail).
 - En modo `TopBar`, oculta los botones dinámicos del rail y conserva la barra horizontal clásica.
+
+### 3.4 `ShellConfigView` (Editor Completo en Ajustes)
+- Ubicación: [`ShellConfigView.hpp`](file:///home/kaber420/Documentos/proyectos/cbdos/core/src/ui/views/ShellConfigView.hpp) / [`ShellConfigView.cpp`](file:///home/kaber420/Documentos/proyectos/cbdos/core/src/ui/views/ShellConfigView.cpp).
+- Accesible desde **Configuración → Barra del Sistema**, reemplazando el modal simple anterior.
+- Permite gestionar en una sola vista scrollable:
+  1. **Modo de Barra del Sistema** (`Auto`, `Barra Superior`, `Barra Lateral Fija`, `Barra Lateral Ocultable`).
+  2. **Elementos del Rail Lateral:** reordenar (`↑`/`↓`), quitar (`×`) manteniendo al menos 1 elemento, y añadir tanto acciones de sistema (`sys:home`, `sys:apps`, `sys:settings`) como apps de `AppRegistry`.
+  3. **Apps del Dashboard:** reordenar (`↑`/`↓`), quitar (`×`) y añadir desde selector scrollable.
+  4. **Restaurar Shell por defecto** (`ShellLayoutManager::resetDefaults()`).
+

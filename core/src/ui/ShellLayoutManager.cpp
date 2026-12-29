@@ -160,6 +160,21 @@ bool ShellLayoutManager::toggleDashboardApp(const std::string& appId) {
     return added;
 }
 
+bool ShellLayoutManager::moveDashboardApp(const std::string& appId, int delta) {
+    if (!m_loaded) load();
+    auto it = std::find(m_dashboardApps.begin(), m_dashboardApps.end(), appId);
+    if (it == m_dashboardApps.end() || delta == 0) return false;
+
+    int idx = static_cast<int>(it - m_dashboardApps.begin());
+    int target = idx + (delta < 0 ? -1 : 1);
+    if (target < 0 || target >= static_cast<int>(m_dashboardApps.size())) return false;
+
+    std::swap(m_dashboardApps[idx], m_dashboardApps[target]);
+    save();
+    notifyChanged();
+    return true;
+}
+
 bool ShellLayoutManager::isInRail(const std::string& entryId) const {
     return std::find(m_railEntries.begin(), m_railEntries.end(), entryId) != m_railEntries.end();
 }
@@ -182,6 +197,21 @@ bool ShellLayoutManager::toggleRailEntry(const std::string& entryId) {
     save();
     notifyChanged();
     return added;
+}
+
+bool ShellLayoutManager::moveRailEntry(const std::string& entryId, int delta) {
+    if (!m_loaded) load();
+    auto it = std::find(m_railEntries.begin(), m_railEntries.end(), entryId);
+    if (it == m_railEntries.end() || delta == 0) return false;
+
+    int idx = static_cast<int>(it - m_railEntries.begin());
+    int target = idx + (delta < 0 ? -1 : 1);
+    if (target < 0 || target >= static_cast<int>(m_railEntries.size())) return false;
+
+    std::swap(m_railEntries[idx], m_railEntries[target]);
+    save();
+    notifyChanged();
+    return true;
 }
 
 void ShellLayoutManager::registerChangeCallback(ChangeCallback cb) {

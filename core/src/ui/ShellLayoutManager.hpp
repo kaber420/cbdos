@@ -33,9 +33,11 @@ public:
 
     bool isInDashboard(const std::string& appId) const;
     bool toggleDashboardApp(const std::string& appId);
+    bool moveDashboardApp(const std::string& appId, int delta);
 
     bool isInRail(const std::string& entryId) const;
     bool toggleRailEntry(const std::string& entryId);
+    bool moveRailEntry(const std::string& entryId, int delta);
 
     void registerChangeCallback(ChangeCallback cb);
 

@@ -5,6 +5,7 @@
 #include "StorageConfigView.hpp"
 #include "TimeConfigView.hpp"
 #include "SecurityConfigView.hpp"
+#include "ShellConfigView.hpp"
 #include "../modals/DiagnosticsModal.hpp"
 #include "../modals/AboutModal.hpp"
 #include "../modals/LanguageModal.hpp"
@@ -28,7 +29,6 @@ uint32_t ConfigView::s_nvsStartTime = 0;
 lv_obj_t* ConfigView::s_nvsBar = nullptr;
 lv_obj_t* ConfigView::s_nvsSubLabel = nullptr;
 lv_obj_t* ConfigView::s_headerLayoutSubLabel = nullptr;
-lv_obj_t* ConfigView::s_headerLayoutModalMask = nullptr;
 
 static const char* headerLayoutPolicyLabel(HeaderLayoutPolicy policy, bool isEnglish) {
     switch (policy) {
@@ -48,112 +48,19 @@ ConfigView::ConfigView()
     : BaseView(cbdos::lang::tr(cbdos::lang::StrId::STR_CFG_TITLE)) {
 }
 
+void ConfigView::onShow() {
+    BaseView::onShow();
+    if (s_headerLayoutSubLabel && lv_obj_is_valid(s_headerLayoutSubLabel)) {
+        const bool isEnglish = (cbdos::lang::getLanguage() == cbdos::lang::Lang::EN);
+        lv_label_set_text(s_headerLayoutSubLabel,
+            headerLayoutPolicyLabel(UIManager::getInstance().getHeaderLayoutPolicy(), isEnglish));
+    }
+}
+
 void ConfigView::onDestroy() {
     cancel_nvs_reset();
-    hideHeaderLayoutModal();
     s_headerLayoutSubLabel = nullptr;
     BaseView::onDestroy();
-}
-
-void ConfigView::hideHeaderLayoutModal() {
-    if (s_headerLayoutModalMask && lv_obj_is_valid(s_headerLayoutModalMask)) {
-        lv_obj_delete_async(s_headerLayoutModalMask);
-        s_headerLayoutModalMask = nullptr;
-    }
-}
-
-void ConfigView::showHeaderLayoutModal() {
-    hideHeaderLayoutModal();
-
-    const bool isEnglish = (cbdos::lang::getLanguage() == cbdos::lang::Lang::EN);
-    const auto metrics = UiMetrics::current();
-    const auto currentPolicy = UIManager::getInstance().getHeaderLayoutPolicy();
-
-    s_headerLayoutModalMask = lv_obj_create(lv_layer_top());
-    lv_obj_set_size(s_headerLayoutModalMask, LV_PCT(100), LV_PCT(100));
-    lv_obj_set_pos(s_headerLayoutModalMask, 0, 0);
-    lv_obj_set_style_bg_color(s_headerLayoutModalMask, lv_color_hex(0x000000), 0);
-    lv_obj_set_style_bg_opa(s_headerLayoutModalMask, LV_OPA_80, 0);
-    lv_obj_set_style_border_width(s_headerLayoutModalMask, 0, 0);
-    lv_obj_set_style_pad_all(s_headerLayoutModalMask, 10, 0);
-
-    lv_obj_t* card = lv_obj_create(s_headerLayoutModalMask);
-    applyAdaptiveModalSize(card, metrics, 420, 560);
-    DefaultTheme::applyRaisedCard(card, 16);
-    lv_obj_center(card);
-    lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_all(card, 16, 0);
-    lv_obj_set_style_pad_row(card, 8, 0);
-    lv_obj_remove_flag(card, LV_OBJ_FLAG_SCROLLABLE);
-
-    lv_obj_t* title = lv_label_create(card);
-    lv_label_set_text(title, isEnglish ? "System Bar Layout" : "Barra del Sistema");
-    lv_obj_set_style_text_color(title, DefaultTheme::getTextColor(), 0);
-    lv_obj_set_style_text_font(title, &lv_font_montserrat_16, 0);
-
-    const HeaderLayoutPolicy policies[4] = {
-        HeaderLayoutPolicy::Auto,
-        HeaderLayoutPolicy::TopBar,
-        HeaderLayoutPolicy::SideBarDocked,
-        HeaderLayoutPolicy::SideBarOverlay
-    };
-
-    for (int i = 0; i < 4; ++i) {
-        const HeaderLayoutPolicy pol = policies[i];
-        const bool selected = (pol == currentPolicy);
-
-        lv_obj_t* opt = lv_button_create(card);
-        lv_obj_set_width(opt, lv_pct(100));
-        lv_obj_set_height(opt, 46);
-        DefaultTheme::applyButton(opt, 12);
-        lv_obj_set_user_data(opt, (void*)(intptr_t)static_cast<uint8_t>(pol));
-        lv_obj_add_event_cb(opt, [](lv_event_t* e) {
-            lv_obj_t* btn = (lv_obj_t*)lv_event_get_target(e);
-            if (!btn) return;
-            uint8_t raw = (uint8_t)(intptr_t)lv_obj_get_user_data(btn);
-            HeaderLayoutPolicy next = (raw <= 3) ? static_cast<HeaderLayoutPolicy>(raw) : HeaderLayoutPolicy::Auto;
-            hideHeaderLayoutModal();
-
-            UIManager::getInstance().setHeaderLayoutPolicy(next);
-
-            const bool en = (cbdos::lang::getLanguage() == cbdos::lang::Lang::EN);
-            const char* label = headerLayoutPolicyLabel(next, en);
-            if (s_headerLayoutSubLabel && lv_obj_is_valid(s_headerLayoutSubLabel)) {
-                lv_label_set_text(s_headerLayoutSubLabel, label);
-            }
-            UIManager::showToast(label, 1800);
-        }, LV_EVENT_CLICKED, nullptr);
-        lv_obj_set_flex_flow(opt, LV_FLEX_FLOW_ROW);
-        lv_obj_set_flex_align(opt, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        lv_obj_set_style_pad_left(opt, 14, 0);
-        lv_obj_set_style_pad_right(opt, 14, 0);
-
-        lv_obj_t* nameLbl = lv_label_create(opt);
-        lv_label_set_text(nameLbl, headerLayoutPolicyLabel(pol, isEnglish));
-        lv_obj_set_style_text_color(nameLbl, DefaultTheme::getTextColor(), 0);
-        lv_obj_set_style_text_font(nameLbl, &lv_font_montserrat_14, 0);
-
-        lv_obj_t* checkLbl = lv_label_create(opt);
-        lv_label_set_text(checkLbl, selected ? LV_SYMBOL_OK : "");
-        if (selected) {
-            lv_obj_set_style_text_color(checkLbl, DefaultTheme::getPrimaryAccent(), 0);
-            lv_obj_set_style_text_font(checkLbl, &lv_font_montserrat_14, 0);
-        }
-    }
-
-    lv_obj_t* btnClose = lv_button_create(card);
-    lv_obj_set_size(btnClose, lv_pct(100), 38);
-    DefaultTheme::applyButton(btnClose, 10);
-    lv_obj_add_event_cb(btnClose, [](lv_event_t* e) {
-        (void)e;
-        hideHeaderLayoutModal();
-    }, LV_EVENT_CLICKED, nullptr);
-    lv_obj_t* lblClose = lv_label_create(btnClose);
-    lv_label_set_text(lblClose, isEnglish ? "Close" : "Cerrar");
-    lv_obj_set_style_text_color(lblClose, DefaultTheme::getTextColor(), 0);
-    lv_obj_set_style_text_font(lblClose, &lv_font_montserrat_14, 0);
-    lv_obj_center(lblClose);
 }
 
 void ConfigView::cancel_nvs_reset() {
@@ -243,7 +150,7 @@ void ConfigView::btn_event_cb(lv_event_t * e) {
         } else if (id == 11) {
             UIManager::getInstance().pushView(std::make_shared<SecurityConfigView>());
         } else if (id == 12) {
-            showHeaderLayoutModal();
+            UIManager::getInstance().pushView(std::make_shared<ShellConfigView>());
         }
     }
 }
