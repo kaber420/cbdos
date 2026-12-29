@@ -283,6 +283,88 @@ static uint32_t getID3v2Size(FILE* f) {
     return 0;
 }
 
+static uint32_t readBigEndianU32(const uint8_t* p) {
+    return (static_cast<uint32_t>(p[0]) << 24) |
+           (static_cast<uint32_t>(p[1]) << 16) |
+           (static_cast<uint32_t>(p[2]) << 8)  |
+            static_cast<uint32_t>(p[3]);
+}
+
+// Lee cabeceras VBR (Xing / Info / VBRI) para obtener la duracion exacta sin fluctuaciones
+static bool probeMP3VbrDurationSec(FILE* f, uint32_t id3Offset, uint32_t* outDurationSec) {
+    if (!f || !outDurationSec) return false;
+
+    const size_t PROBE_SIZE = 4096;
+    uint8_t* buf = (uint8_t*)malloc(PROBE_SIZE);
+    if (!buf) return false;
+
+    fseek(f, id3Offset, SEEK_SET);
+    size_t nRead = fread(buf, 1, PROBE_SIZE, f);
+    fseek(f, id3Offset, SEEK_SET);
+
+    bool found = false;
+    if (nRead >= 64) {
+        int sync = MP3FindSyncWord(buf, (int)nRead);
+        if (sync >= 0 && (size_t)sync + 4 <= nRead) {
+            const uint8_t* hdr = buf + sync;
+            const size_t avail = nRead - (size_t)sync;
+
+            const uint8_t versionBits = (hdr[1] >> 3) & 0x03; // 3=MPEG1, 2=MPEG2, 0=MPEG2.5
+            const uint8_t layerBits   = (hdr[1] >> 1) & 0x03; // 3=L1, 2=L2, 1=L3
+            const uint8_t protection  = hdr[1] & 0x01;        // 0=CRC present
+            const uint8_t srIdx       = (hdr[2] >> 2) & 0x03;
+            const uint8_t chanMode    = (hdr[3] >> 6) & 0x03; // 3=Mono
+
+            if (versionBits != 1 && layerBits != 0 && srIdx != 3) {
+                static const uint32_t kSrMpeg1[3]   = {44100, 48000, 32000};
+                static const uint32_t kSrMpeg2[3]   = {22050, 24000, 16000};
+                static const uint32_t kSrMpeg25[3]  = {11025, 12000,  8000};
+
+                const bool isMpeg1 = (versionBits == 3);
+                const uint32_t sampleRate = isMpeg1 ? kSrMpeg1[srIdx]
+                                          : (versionBits == 2 ? kSrMpeg2[srIdx] : kSrMpeg25[srIdx]);
+
+                uint32_t samplesPerFrame = 1152;
+                if (layerBits == 3) {
+                    samplesPerFrame = 384; // Layer I
+                } else if (layerBits == 1 && !isMpeg1) {
+                    samplesPerFrame = 576; // MPEG2/2.5 Layer III
+                }
+
+                const bool isMono = (chanMode == 3);
+                const size_t crcBytes = (protection == 0) ? 2 : 0;
+                const size_t sideInfoSize = isMpeg1 ? (isMono ? 17 : 32) : (isMono ? 9 : 17);
+                const size_t xingOff = 4 + crcBytes + sideInfoSize;
+
+                // Xing / Info header
+                if (xingOff + 12 <= avail &&
+                    (memcmp(hdr + xingOff, "Xing", 4) == 0 || memcmp(hdr + xingOff, "Info", 4) == 0)) {
+                    const uint32_t flags = readBigEndianU32(hdr + xingOff + 4);
+                    if ((flags & 0x01) != 0) {
+                        const uint32_t totalFrames = readBigEndianU32(hdr + xingOff + 8);
+                        if (totalFrames > 0 && sampleRate > 0) {
+                            *outDurationSec = (uint32_t)(((uint64_t)totalFrames * samplesPerFrame) / sampleRate);
+                            found = (*outDurationSec > 0);
+                        }
+                    }
+                }
+
+                // VBRI header (always at offset 36 from frame start)
+                if (!found && 36 + 18 <= avail && memcmp(hdr + 36, "VBRI", 4) == 0) {
+                    const uint32_t totalFrames = readBigEndianU32(hdr + 36 + 14);
+                    if (totalFrames > 0 && sampleRate > 0) {
+                        *outDurationSec = (uint32_t)(((uint64_t)totalFrames * samplesPerFrame) / sampleRate);
+                        found = (*outDurationSec > 0);
+                    }
+                }
+            }
+        }
+    }
+
+    free(buf);
+    return found;
+}
+
 // Sondea la pista MP3 para extraer frecuencia, canales y bitrate antes de iniciar el streaming (de espOS32)
 static int probeMP3SampleRate(FILE* f, uint32_t id3Offset, uint8_t* outChans, uint32_t* outBitrate) {
     if (!f) return 44100;
@@ -768,7 +850,21 @@ void AudioPlayer::runMp3Playback() {
 
     // Saltar cabecera ID3v2 (carátula / metadatos) para ir directo al audio
     uint32_t id3Offset = getID3v2Size(m_file);
+
+    // Intentar obtener duracion exacta desde cabecera VBR (Xing / Info / VBRI)
+    uint32_t vbrDurationSec = 0;
+    const bool hasExactDuration = probeMP3VbrDurationSec(m_file, id3Offset, &vbrDurationSec) && (vbrDurationSec > 0);
     fseek(m_file, id3Offset, SEEK_SET);
+
+    const uint32_t audioDataBytes = (m_fileSize > id3Offset) ? (m_fileSize - id3Offset) : 0;
+    if (hasExactDuration) {
+        m_totalTimeSec = vbrDurationSec;
+        CBD_LOG_I(TAG, "[MP3 Duration] Cabecera VBR/Info detectada: %lu s", (unsigned long)m_totalTimeSec);
+    } else if (m_bitrate > 0 && audioDataBytes > 0) {
+        m_totalTimeSec = (uint32_t)(((uint64_t)audioDataBytes * 8ULL) / m_bitrate);
+    } else {
+        m_totalTimeSec = (audioDataBytes > 0) ? (audioDataBytes / 16000) : 180;
+    }
 
     const size_t IN_BUF_SIZE = 16384;
     uint8_t* inBuf = (uint8_t*)cbdos::mem::alloc_psram(IN_BUF_SIZE);
@@ -786,9 +882,9 @@ void AudioPlayer::runMp3Playback() {
     int bytesLeft = 0;
     uint8_t* readPtr = inBuf;
     uint64_t totalSamplesDecoded = 0;
+    uint64_t bitrateSum = 0;
+    uint32_t bitrateFrames = 0;
     bool eofReached = false;
-
-    m_totalTimeSec = (m_fileSize > id3Offset) ? ((m_fileSize - id3Offset) / 16000) : 180;
 
     while (!m_stopRequested && m_file && (!eofReached || bytesLeft > 0)) {
         if (m_isPaused) {
@@ -853,8 +949,17 @@ void AudioPlayer::runMp3Playback() {
             m_channels = info.nChans;
             m_bitrate = info.bitrate;
 
-            if (info.bitrate > 0) {
-                m_totalTimeSec = ((m_fileSize - id3Offset) * 8) / info.bitrate;
+            if (!hasExactDuration && info.bitrate > 0 && audioDataBytes > 0) {
+                bitrateSum += (uint64_t)info.bitrate;
+                bitrateFrames++;
+                if (bitrateFrames == 1 || (bitrateFrames % 40) == 0) {
+                    const uint64_t avgBitrate = bitrateSum / bitrateFrames;
+                    if (avgBitrate > 0) {
+                        uint32_t estTotal = (uint32_t)(((uint64_t)audioDataBytes * 8ULL) / avgBitrate);
+                        if (estTotal < m_currentSec) estTotal = m_currentSec;
+                        m_totalTimeSec = estTotal;
+                    }
+                }
             }
 
             int outSamples = info.outputSamps;
@@ -873,6 +978,9 @@ void AudioPlayer::runMp3Playback() {
             totalSamplesDecoded += (info.outputSamps / (info.nChans > 0 ? info.nChans : 1));
             if (m_sampleRate > 0) {
                 m_currentSec = (uint32_t)(totalSamplesDecoded / m_sampleRate);
+                if (m_currentSec > m_totalTimeSec) {
+                    m_totalTimeSec = m_currentSec;
+                }
             }
         } else if (err != ERR_MP3_INDATA_UNDERFLOW) {
             readPtr++;
