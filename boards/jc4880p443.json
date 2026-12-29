@@ -1,6 +1,7 @@
 {
   "board": "JC4880P443C",
   "version": "1.3",
+  "soc": "esp32p4",
   "devices": {
     "display": {
       "driver": "st7701s",
@@ -62,6 +63,12 @@
       "pins": {
         "boot": 35
       }
+    },
+    "flasher": {
+      "usb_host": true,
+      "header_name": "JP1",
+      "default_uart": { "tx": 32, "rx": 28, "boot": 34, "rst": -1 },
+      "c6_uart": { "tx": 32, "rx": 28, "boot": 34, "rst": 54 }
     }
   },
   "expansion": {

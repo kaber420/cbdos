@@ -152,9 +152,24 @@ def main():
     usb_dm = usb_pins.get("dm", -1)
     usb_dp = usb_pins.get("dp", -1)
     
-    flasher_pins = devices.get("flasher", {}).get("pins", {})
+    flasher_dev = devices.get("flasher", {})
+    flasher_has_usb_host = bool(flasher_dev.get("usb_host", False))
+    flasher_header_name = flasher_dev.get("header_name", "")
+    flasher_pins = flasher_dev.get("pins", {})
     flasher_tx = flasher_pins.get("tx", -1)
     flasher_rx = flasher_pins.get("rx", -1)
+    flasher_def = flasher_dev.get("default_uart", {})
+    flasher_def_tx = flasher_def.get("tx", flasher_tx)
+    flasher_def_rx = flasher_def.get("rx", flasher_rx)
+    flasher_def_boot = flasher_def.get("boot", -1)
+    flasher_def_rst = flasher_def.get("rst", -1)
+    flasher_c6 = flasher_dev.get("c6_uart", {})
+    flasher_c6_tx = flasher_c6.get("tx", -1)
+    flasher_c6_rx = flasher_c6.get("rx", -1)
+    flasher_c6_boot = flasher_c6.get("boot", -1)
+    c6_reset_for_flash = devices.get("coprocessor_c6", {}).get("pins", {}).get("reset", -1)
+    flasher_c6_rst = flasher_c6.get("rst", c6_reset_for_flash if flasher_c6 else -1)
+    flasher_has_c6_uart = (flasher_c6_tx >= 0 and flasher_c6_rx >= 0)
     
     # Coprocesador C6
     has_coprocessor = "coprocessor_c6" in devices
@@ -315,8 +330,19 @@ namespace console {{
 
 // 6. Flasher Externo
 namespace flasher {{
+    constexpr bool HAS_USB_HOST = {'true' if flasher_has_usb_host else 'false'};
+    constexpr const char* HEADER_NAME = "{flasher_header_name}";
     constexpr int PIN_TX = {flasher_tx};
     constexpr int PIN_RX = {flasher_rx};
+    constexpr int DEFAULT_TX = {flasher_def_tx};
+    constexpr int DEFAULT_RX = {flasher_def_rx};
+    constexpr int DEFAULT_BOOT = {flasher_def_boot};
+    constexpr int DEFAULT_RST = {flasher_def_rst};
+    constexpr bool HAS_C6_UART = {'true' if flasher_has_c6_uart else 'false'};
+    constexpr int C6_TX = {flasher_c6_tx};
+    constexpr int C6_RX = {flasher_c6_rx};
+    constexpr int C6_BOOT = {flasher_c6_boot};
+    constexpr int C6_RST = {flasher_c6_rst};
 }}
 
 // 7. Coprocesador ESP32-C6 (SDIO)

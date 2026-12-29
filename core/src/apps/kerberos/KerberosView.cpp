@@ -34,12 +34,13 @@ bool KerberosView::onCreate(lv_obj_t* parent) {
 
     buildMainLayout(m_container);
 
-    // Inicializar y habilitar token USB FIDO2 en hardware si el sistema arrancó en modo FIDO2
+    // Inicializar y habilitar token USB FIDO2 en hardware (en P4 comparte modo HID compuesto)
     security::KerberosManager::instance().init();
-    if (cbdos::usb::UsbManager::getInstance().getBootMode() == cbdos::usb::UsbMode::Fido) {
+    auto usbMode = cbdos::usb::UsbManager::getInstance().getBootMode();
+    if (usbMode == cbdos::usb::UsbMode::Fido || usbMode == cbdos::usb::UsbMode::Hid) {
         cbdos::hid::enable();
     } else {
-        UIManager::showToast("Activa modo FIDO2 en Ajustes > Modo USB");
+        UIManager::showToast("Activa modo HID o FIDO2 en Ajustes > Modo USB");
     }
 
     return true;
@@ -205,8 +206,9 @@ void KerberosView::updateUIState() {
 
     // Actualizar badges e información USB
     if (m_lblUsbStatus && m_lblUsbBadge) {
-        if (cbdos::usb::UsbManager::getInstance().getBootMode() != cbdos::usb::UsbMode::Fido) {
-            lv_label_set_text(m_lblUsbStatus, "🔴 Requiere Modo USB FIDO2 (cambiar en Ajustes)");
+        auto usbMode = cbdos::usb::UsbManager::getInstance().getBootMode();
+        if (usbMode != cbdos::usb::UsbMode::Fido && usbMode != cbdos::usb::UsbMode::Hid) {
+            lv_label_set_text(m_lblUsbStatus, "🔴 Requiere Modo USB HID/FIDO2 (cambiar en Ajustes)");
             lv_obj_set_style_text_color(m_lblUsbStatus, lv_color_hex(0xEF4444), 0);
             lv_label_set_text(m_lblUsbBadge, "● INACTIVO");
             lv_obj_set_style_text_color(m_lblUsbBadge, lv_color_hex(0xEF4444), 0);

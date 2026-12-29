@@ -31,6 +31,7 @@
      - **ESTRICTAMENTE PROHIBIDO** invocar `esptool` manualmente por CLI o enviar comandos serie como `CBDOS:BOOTLOADER` antes de flashear: esto bloquea el endpoint nativo USB-Serial-JTAG con `[Errno 71] Protocol error` en Linux.
      - El flasheo en S3 se debe ejecutar directa y exclusivamente mediante PlatformIO (`pio run -d bsp/esp32_s3_jc3248 [-e <env>] -t upload`) contra el firmware en ejecución, dejando que el reset CDC USB nativo opere automáticamente.
    - **Depuración en Caliente:** Usar la consola interactiva por puerto serie para validar APIs y comandos en caliente (`/dev/ttyACM0`). Evitar el ciclo lento de compilar y flashear repetitivamente para pruebas menores.
+   - **Prohibido Compilar Automáticamente tras Cada Edición:** NO ejecutar `idf.py build` ni `pio run` de forma automática después de cada cambio de código o ajuste visual (desgasta el SSD y pierde tiempo). Compilar **únicamente** cuando el usuario lo pida explícitamente o al ejecutar un flasheo solicitado.
 
 4. **Desacoplamiento y Sistema Reactivo:**
    - **Arranque "Offline-First":** Prohibido iniciar la red (Wi-Fi/BT) de fondo de forma síncrona al arranque. El SO debe funcionar de forma autónoma.

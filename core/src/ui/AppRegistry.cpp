@@ -11,6 +11,7 @@
 #include "views/editor/TextEditorView.hpp"
 #include "views/files/FileManagerView.hpp"
 #include "views/HidView.hpp"
+#include "views/DeckView.hpp"
 #include "views/UtilitiesView.hpp"
 #include "views/TlvBrowserView.hpp"
 #include "views/LuappView.hpp"
@@ -209,6 +210,17 @@ void AppRegistry::initSystemApps() {
         0xFFD60A,
         true,
         []() { UIManager::getInstance().pushView(std::make_shared<HidView>()); }
+    });
+
+    // 11b. Deck / MacroPad
+    registerApp({
+        "deck",
+        "Deck",
+        AppOrigin::SYSTEM_NATIVE,
+        { IconType::LVGL_SYMBOL, "", LV_SYMBOL_PLAY },
+        0x3B82F6,
+        true,
+        []() { UIManager::getInstance().pushView(std::make_shared<DeckView>()); }
     });
 
     // 12. MeshCore Companion

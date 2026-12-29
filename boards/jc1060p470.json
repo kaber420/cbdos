@@ -105,6 +105,9 @@
       "pins": {
         "boot": -1
       }
+    },
+    "flasher": {
+      "usb_host": true
     }
   },
   "expansion": {

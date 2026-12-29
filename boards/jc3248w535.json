@@ -61,10 +61,13 @@
       }
     },
     "flasher": {
+      "usb_host": false,
+      "header_name": "Header S3",
       "pins": {
         "tx": 15,
         "rx": 16
-      }
+      },
+      "default_uart": { "tx": 15, "rx": 16, "boot": 0, "rst": -1 }
     }
   },
   "prohibited_pins": [26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37],

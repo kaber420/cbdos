@@ -4,6 +4,7 @@
 #include "hal_flasher_p4.hpp"
 #include "usb_cdc_loader_port.hpp"
 #include "cbdos/flasher.hpp"
+#include "cbdos_device_tree.h"
 #include <esp_loader.h>
 #include <esp_loader_io.h>
 #include <esp32_port.h>
@@ -25,167 +26,142 @@ static const char* TAG_FLASHER = "HAL_FLASHER_P4";
 namespace cbdos {
 namespace system {
 
+static std::string formatGpioLabel(int gpio) {
+    char buf[64];
+    const char* hdr = cbdos::board::flasher::HEADER_NAME;
+    if (hdr && hdr[0] != '\0') {
+        snprintf(buf, sizeof(buf), "GPIO %d (%s)", gpio, hdr);
+    } else {
+        snprintf(buf, sizeof(buf), "GPIO %d", gpio);
+    }
+    return std::string(buf);
+}
+
+static void addPinIfUnique(std::vector<cbdos::flasher::FlasherPinOption>& list, int gpio, const std::string& label) {
+    if (gpio < 0) return;
+    for (const auto& opt : list) {
+        if (opt.gpio == gpio) return;
+    }
+    list.push_back({gpio, label});
+}
+
 FlasherServiceP4::FlasherServiceP4() {
-    // 0. Preset USB-Serial Nativo por cable USB-C (ESP32-C3 / S3 / C6 de fábrica)
-    cbdos::flasher::FlasherPreset p0;
-    p0.id = "p4_usb_cdc_native";
-    p0.name = "🔌 USB-Serial Nativo (Puerto USB-C ESP32-C3/S3)";
-    p0.description = "Flasheo directo por cable USB-C usando USB-Serial/JTAG de fabrica.";
-    p0.wiringInfo =
-        "+---------------------------------------------+\n"
-        "|  CONEXION DIRECTA POR CABLE USB-C           |\n"
-        "+---------------------------------------------+\n"
-        "| [Cable USB] Conectar ESP32-C3/S3 al puerto  |\n"
-        "|             USB Host de la placa JC4880.    |\n"
-        "| [Auto-Boot] El reset y entrada a bootloader |\n"
-        "|             se controlan por DTR/RTS en USB |\n"
-        "+---------------------------------------------+\n"
-        "| No requiere cables sueltos ni pines GPIO.   |";
-    p0.config.transport = cbdos::flasher::FlasherTransport::USB_CDC_NATIVE;
-    p0.config.txPin = -1;
-    p0.config.rxPin = -1;
-    p0.config.bootPin = -1;
-    p0.config.rstPin = -1;
-    p0.config.baudRate = 115200;
-    p0.config.flashOffset = 0x0;
-    p0.config.binPath = "/sdcard/firmware.bin";
-    p0.config.presetName = p0.name;
-    p0.useEmbeddedBin = false;
-    m_presets.push_back(p0);
+    namespace brd = cbdos::board;
+    namespace fl = cbdos::board::flasher;
 
-    // 1. Preset Coprocesador ESP32-C6 (Integrado en placa JC4880P443C)
-    cbdos::flasher::FlasherPreset p1;
-    p1.id = "p4_c6_internal";
-    p1.name = "ESP32-C6 Coprocesador (JC4880)";
-    p1.description = "Coprocesador WiFi 6 / BT 5 integrado en modulo P4.";
-    p1.wiringInfo =
-        "+---------------------------------------------+\n"
-        "|  CONEXIONES EN CONECTOR JP1 (2x13)          |\n"
-        "+---------------------------------------------+\n"
-        "| [Jumper 1] Pin 19 (IO32) --> Pin 20 (C6_RX) |\n"
-        "| [Jumper 2] Pin 21 (IO28) --> Pin 22 (C6_TX) |\n"
-        "| [Cable 1]  Pin 17 (IO34) --> Pin 24 (C6_IO9)|\n"
-        "+---------------------------------------------+\n"
-        "| Energia (IO36) y Reset (IO54) son INTERNOS  |";
-    p1.config.transport = cbdos::flasher::FlasherTransport::UART_PINS;
-    p1.config.txPin = 32;
-    p1.config.rxPin = 28;
-    p1.config.bootPin = 34;
-    p1.config.rstPin = 54;
-    p1.config.baudRate = 115200;
-    p1.config.flashOffset = 0x0;
-    p1.config.binPath = "/sdcard/c6_slave.bin";
-    p1.config.presetName = p1.name;
-    p1.useEmbeddedBin = false;
-    m_presets.push_back(p1);
+    // 1. Pines disponibles estrictamente desde el CDT
+    for (int pin : brd::EXPANSION_PINS) {
+        addPinIfUnique(m_availablePins, pin, formatGpioLabel(pin));
+    }
+    if (fl::PIN_TX >= 0) {
+        addPinIfUnique(m_availablePins, fl::PIN_TX, formatGpioLabel(fl::PIN_TX));
+    }
+    if (fl::PIN_RX >= 0) {
+        addPinIfUnique(m_availablePins, fl::PIN_RX, formatGpioLabel(fl::PIN_RX));
+    }
+    if (fl::HAS_C6_UART && brd::coprocessor::PIN_RESET >= 0) {
+        char buf[64];
+        snprintf(buf, sizeof(buf), "GPIO %d (C6 RST)", brd::coprocessor::PIN_RESET);
+        addPinIfUnique(m_availablePins, brd::coprocessor::PIN_RESET, std::string(buf));
+    }
 
-    // 2. Preset ESP Externo vía Header JP1 (ESP32-P4)
-    cbdos::flasher::FlasherPreset p2;
-    p2.id = "p4_jp1_external";
-    p2.name = "ESP Externo (Header JP1 P4)";
-    p2.description = "Flasheo de chips ESP externos conectados a JP1.";
-    p2.wiringInfo =
-        "+---------------------------------------------+\n"
-        "|  CONEXIONES JP1 HACIA ESP EXTERNO           |\n"
-        "+---------------------------------------------+\n"
-        "| [UART TX]  JP1 Pin 19 (GPIO 32) -> Target RX|\n"
-        "| [UART RX]  JP1 Pin 21 (GPIO 28) -> Target TX|\n"
-        "| [BOOT IO0] JP1 Pin 17 (GPIO 34) -> Target IO0\n"
-        "| [RESET]    JP1 Pin 54 / Manual  -> Target EN|\n"
-        "| [POWER]    JP1 Pin 01 (3.3V/5V) -> Target VCC\n"
-        "| [TIERRA]   JP1 Pin 05 (GND)     -> Target GND|\n"
-        "+---------------------------------------------+";
-    p2.config.txPin = 32;
-    p2.config.rxPin = 28;
-    p2.config.bootPin = 34;
-    p2.config.rstPin = 54;
-    p2.config.baudRate = 115200;
-    p2.config.flashOffset = 0x0;
-    p2.config.binPath = "/sdcard/firmware.bin";
-    p2.config.presetName = p2.name;
-    p2.useEmbeddedBin = false;
-    m_presets.push_back(p2);
+    // 2. Informacion del host desde el CDT
+    m_hostInfo.boardName = brd::BOARD_NAME;
+    m_hostInfo.socName = brd::SOC_TYPE;
+    m_hostInfo.hasUsbHost = fl::HAS_USB_HOST;
+    m_hostInfo.hasUartPins = (m_availablePins.size() >= 2);
 
-    // 3. Preset ESP32-C3 Dongle Bridge (Vía JP1)
-    cbdos::flasher::FlasherPreset p3;
-    p3.id = "p4_c3_bridge";
-    p3.name = "ESP32-C3 Dongle Bridge (JP1)";
-    p3.description = "Flasheo de modulo ESP32-C3 para modem / sniffer USB.";
-    p3.wiringInfo =
-        "+---------------------------------------------+\n"
-        "|  CONEXIONES JP1 HACIA ESP32-C3              |\n"
-        "+---------------------------------------------+\n"
-        "| [UART TX]  JP1 Pin 19 (GPIO 32) -> C3 RXD   |\n"
-        "| [UART RX]  JP1 Pin 21 (GPIO 28) -> C3 TXD   |\n"
-        "| [BOOT IO9] JP1 Pin 17 (GPIO 34) -> C3 IO9   |\n"
-        "| [RESET]    JP1 Pin 54           -> C3 EN/RST|\n"
-        "| [POWER]    JP1 Pin 01 (3.3V)    -> C3 3V3   |\n"
-        "| [TIERRA]   JP1 Pin 05 (GND)     -> C3 GND   |\n"
-        "+---------------------------------------------+";
-    p3.config.txPin = 32;
-    p3.config.rxPin = 28;
-    p3.config.bootPin = 34;
-    p3.config.rstPin = 54;
-    p3.config.baudRate = 115200;
-    p3.config.flashOffset = 0x0;
-    p3.config.binPath = "/sdcard/espnow_usb_bridge_c3.bin";
-    p3.config.presetName = p3.name;
-    p3.useEmbeddedBin = false;
-    m_presets.push_back(p3);
+    // 3. Presets dinamicos desde el CDT
+    if (fl::HAS_USB_HOST) {
+        cbdos::flasher::FlasherPreset pUsb;
+        pUsb.id = "usb_host";
+        pUsb.name = "USB Host (Cable USB-C)";
+        pUsb.description = "";
+        pUsb.wiring.clear();
+        pUsb.config.transport = cbdos::flasher::FlasherTransport::USB_CDC_NATIVE;
+        pUsb.config.txPin = -1;
+        pUsb.config.rxPin = -1;
+        pUsb.config.bootPin = -1;
+        pUsb.config.rstPin = -1;
+        pUsb.config.baudRate = 115200;
+        pUsb.config.flashOffset = 0x0;
+        pUsb.config.binPath = "";
+        pUsb.config.presetName = pUsb.name;
+        pUsb.isManual = false;
+        m_presets.push_back(pUsb);
+    }
 
-    // 4. Preset ESP Externo para ESP32-S3 (JC3248W535)
-    cbdos::flasher::FlasherPreset p4;
-    p4.id = "s3_external";
-    p4.name = "ESP Externo (JC3248W535 S3)";
-    p4.description = "Flasheo desde tarjeta S3 usando pines libres.";
-    p4.wiringInfo =
-        "+---------------------------------------------+\n"
-        "|  CONEXIONES S3 HACIA ESP EXTERNO            |\n"
-        "+---------------------------------------------+\n"
-        "| [UART TX]  GPIO 15        -> Target RX      |\n"
-        "| [UART RX]  GPIO 16        -> Target TX      |\n"
-        "| [BOOT IO0] GPIO 0         -> Target GPIO 0  |\n"
-        "| [RESET]    Boton Manual   -> Target EN / RST|\n"
-        "| [FIRMWARE] MicroSD        -> /sdcard/*.bin  |\n"
-        "+---------------------------------------------+";
-    p4.config.txPin = 15;
-    p4.config.rxPin = 16;
-    p4.config.bootPin = 0;
-    p4.config.rstPin = -1;
-    p4.config.baudRate = 115200;
-    p4.config.flashOffset = 0x0;
-    p4.config.binPath = "/sdcard/firmware.bin";
-    p4.config.presetName = p4.name;
-    p4.useEmbeddedBin = false;
-    m_presets.push_back(p4);
+    if (brd::coprocessor::HAS_COPROCESSOR && fl::HAS_C6_UART) {
+        cbdos::flasher::FlasherPreset pC6;
+        pC6.id = "c6_coprocessor";
+        pC6.name = "Coprocesador ESP32-C6";
+        pC6.description = "Flasheo del modulo Wi-Fi 6 / BLE integrado.";
+        pC6.wiring = {
+            {"TX", formatGpioLabel(fl::C6_TX), "C6 RX"},
+            {"RX", formatGpioLabel(fl::C6_RX), "C6 TX"},
+            {"BOOT", (fl::C6_BOOT >= 0) ? formatGpioLabel(fl::C6_BOOT) : "Manual", "C6 IO9"},
+            {"RST", (fl::C6_RST >= 0) ? ("GPIO " + std::to_string(fl::C6_RST) + " (Interno)") : "Manual", "C6 EN"}
+        };
+        pC6.config.transport = cbdos::flasher::FlasherTransport::UART_PINS;
+        pC6.config.txPin = fl::C6_TX;
+        pC6.config.rxPin = fl::C6_RX;
+        pC6.config.bootPin = fl::C6_BOOT;
+        pC6.config.rstPin = fl::C6_RST;
+        pC6.config.baudRate = 115200;
+        pC6.config.flashOffset = 0x0;
+        pC6.config.binPath = "";
+        pC6.config.presetName = pC6.name;
+        pC6.isManual = false;
+        m_presets.push_back(pC6);
+    }
 
-    // 5. Preset Personalizado / Manual
-    cbdos::flasher::FlasherPreset p5;
-    p5.id = "custom";
-    p5.name = "Personalizado / Manual";
-    p5.description = "Configuracion libre de GPIOs, baudrate y firmware.";
-    p5.wiringInfo =
-        "+---------------------------------------------+\n"
-        "|  GUIA DE CONEXION PERSONALIZADA             |\n"
-        "+---------------------------------------------+\n"
-        "| 1. Conectar Host TX al pin RX del objetivo. |\n"
-        "| 2. Conectar Host RX al pin TX del objetivo. |\n"
-        "| 3. Conectar Host BOOT al pin GPIO0/IO9.     |\n"
-        "| 4. Conectar Host RST al pin Reset/EN.       |\n"
-        "| 5. Conectar masa GND comun entre placas.    |\n"
-        "+---------------------------------------------+";
-    p5.config.txPin = 32;
-    p5.config.rxPin = 28;
-    p5.config.bootPin = 34;
-    p5.config.rstPin = 54;
-    p5.config.baudRate = 115200;
-    p5.config.flashOffset = 0x0;
-    p5.config.binPath = "/sdcard/firmware.bin";
-    p5.config.presetName = p5.name;
-    p5.useEmbeddedBin = false;
-    m_presets.push_back(p5);
+    if (fl::DEFAULT_TX >= 0 && fl::DEFAULT_RX >= 0) {
+        cbdos::flasher::FlasherPreset pExt;
+        pExt.id = "uart_external";
+        std::string hdr = fl::HEADER_NAME;
+        pExt.name = hdr.empty() ? "UART Externo" : ("UART Externo (" + hdr + ")");
+        pExt.description = "Flasheo de cualquier ESP por pines UART.";
+        pExt.wiring = {
+            {"TX", formatGpioLabel(fl::DEFAULT_TX), "Target RX"},
+            {"RX", formatGpioLabel(fl::DEFAULT_RX), "Target TX"},
+            {"BOOT", (fl::DEFAULT_BOOT >= 0) ? formatGpioLabel(fl::DEFAULT_BOOT) : "Manual", "Target IO0/IO9"},
+            {"RST", (fl::DEFAULT_RST >= 0) ? formatGpioLabel(fl::DEFAULT_RST) : "Manual", "Target EN/RST"},
+            {"GND", "Comun", "Target GND"}
+        };
+        pExt.config.transport = cbdos::flasher::FlasherTransport::UART_PINS;
+        pExt.config.txPin = fl::DEFAULT_TX;
+        pExt.config.rxPin = fl::DEFAULT_RX;
+        pExt.config.bootPin = fl::DEFAULT_BOOT;
+        pExt.config.rstPin = fl::DEFAULT_RST;
+        pExt.config.baudRate = 115200;
+        pExt.config.flashOffset = 0x0;
+        pExt.config.binPath = "";
+        pExt.config.presetName = pExt.name;
+        pExt.isManual = false;
+        m_presets.push_back(pExt);
+    }
 
-    m_activeConfig = m_presets[0].config;
+    if (m_availablePins.size() >= 2 || m_presets.empty()) {
+        cbdos::flasher::FlasherPreset pMan;
+        pMan.id = "manual_uart";
+        pMan.name = "Manual (UART)";
+        pMan.description = "Selecciona manualmente los pines GPIO y velocidad.";
+        pMan.config.transport = cbdos::flasher::FlasherTransport::UART_PINS;
+        pMan.config.txPin = (fl::DEFAULT_TX >= 0) ? fl::DEFAULT_TX : (m_availablePins.size() > 0 ? m_availablePins[0].gpio : -1);
+        pMan.config.rxPin = (fl::DEFAULT_RX >= 0) ? fl::DEFAULT_RX : (m_availablePins.size() > 1 ? m_availablePins[1].gpio : -1);
+        pMan.config.bootPin = fl::DEFAULT_BOOT;
+        pMan.config.rstPin = fl::DEFAULT_RST;
+        pMan.config.baudRate = 115200;
+        pMan.config.flashOffset = 0x0;
+        pMan.config.binPath = "";
+        pMan.config.presetName = pMan.name;
+        pMan.isManual = true;
+        m_presets.push_back(pMan);
+    }
+
+    if (!m_presets.empty()) {
+        m_activeConfig = m_presets[0].config;
+    }
 }
 
 FlasherServiceP4& FlasherServiceP4::getInstance() {
@@ -202,6 +178,14 @@ cbdos::flasher::FlasherConfig FlasherServiceP4::getDefaultConfig() const {
         return m_presets[0].config;
     }
     return cbdos::flasher::FlasherConfig();
+}
+
+cbdos::flasher::FlasherHostInfo FlasherServiceP4::getHostInfo() const {
+    return m_hostInfo;
+}
+
+const std::vector<cbdos::flasher::FlasherPinOption>& FlasherServiceP4::getAvailablePins() const {
+    return m_availablePins;
 }
 
 bool FlasherServiceP4::startFlash(const cbdos::flasher::FlasherConfig& config, cbdos::flasher::FlasherProgressCb progressCb) {
@@ -242,6 +226,14 @@ void FlasherServiceP4::runFlashTask() {
     const uint8_t* binData = nullptr;
     size_t binSize = 0;
     uint8_t* sdBuf = nullptr;
+
+    if (m_activeConfig.binPath.empty()) {
+        m_status = cbdos::flasher::FlasherStatus::Failed;
+        m_message = "Selecciona un archivo .bin desde la MicroSD";
+        if (m_cb) m_cb(m_status, 0, m_message.c_str());
+        m_busy = false;
+        return;
+    }
 
     if (!m_activeConfig.binPath.empty()) {
         FILE* fSd = fopen(m_activeConfig.binPath.c_str(), "rb");
@@ -431,6 +423,14 @@ bool isSupported() {
 
 bool isBusy() {
     return system::FlasherServiceP4::getInstance().isBusy();
+}
+
+FlasherHostInfo getHostInfo() {
+    return system::FlasherServiceP4::getInstance().getHostInfo();
+}
+
+const std::vector<FlasherPinOption>& getAvailablePins() {
+    return system::FlasherServiceP4::getInstance().getAvailablePins();
 }
 
 const std::vector<FlasherPreset>& getPresets() {

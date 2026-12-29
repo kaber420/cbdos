@@ -21,6 +21,8 @@ public:
 
     const std::vector<cbdos::flasher::FlasherPreset>& getPresets() const;
     cbdos::flasher::FlasherConfig getDefaultConfig() const;
+    cbdos::flasher::FlasherHostInfo getHostInfo() const;
+    const std::vector<cbdos::flasher::FlasherPinOption>& getAvailablePins() const;
 
 private:
     FlasherServiceP4();
@@ -33,6 +35,8 @@ private:
     int m_progress = 0;
     std::string m_message = "Listo";
     cbdos::flasher::FlasherProgressCb m_cb = nullptr;
+    cbdos::flasher::FlasherHostInfo m_hostInfo;
+    std::vector<cbdos::flasher::FlasherPinOption> m_availablePins;
     std::vector<cbdos::flasher::FlasherPreset> m_presets;
 };
 

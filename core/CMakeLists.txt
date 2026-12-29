@@ -57,6 +57,7 @@ set(CORE_SRCS
     "src/ui/views/editor/TextEditorView.cpp"
     "src/ui/views/files/FileManagerView.cpp"
     "src/ui/views/HidView.cpp"
+    "src/ui/views/DeckView.cpp"
     "src/ui/views/MeshCoreView.cpp"
     "src/ui/views/meshcore/MeshCoreView_Channels.cpp"
     "src/ui/views/meshcore/MeshCoreView_Radio.cpp"

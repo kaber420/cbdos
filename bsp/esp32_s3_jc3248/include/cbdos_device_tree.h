@@ -124,8 +124,19 @@ namespace console {
 
 // 6. Flasher Externo
 namespace flasher {
+    constexpr bool HAS_USB_HOST = false;
+    constexpr const char* HEADER_NAME = "Header S3";
     constexpr int PIN_TX = 15;
     constexpr int PIN_RX = 16;
+    constexpr int DEFAULT_TX = 15;
+    constexpr int DEFAULT_RX = 16;
+    constexpr int DEFAULT_BOOT = 0;
+    constexpr int DEFAULT_RST = -1;
+    constexpr bool HAS_C6_UART = false;
+    constexpr int C6_TX = -1;
+    constexpr int C6_RX = -1;
+    constexpr int C6_BOOT = -1;
+    constexpr int C6_RST = -1;
 }
 
 // 7. Coprocesador ESP32-C6 (SDIO)
