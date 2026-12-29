@@ -68,9 +68,10 @@ set(CORE_SRCS
     "src/ui/views/UtilitiesView.cpp"
     "src/ui/views/LottieTestView.cpp"
     "src/ui/views/LandscapeTestView.cpp"
-    "src/kvm/KvmClientService.cpp"
-    "src/kvm/KvmP4Decoder.cpp"
-    "src/kvm/KvmClientView.cpp"
+    # KVM conservado solo como referencia (deshabilitado por defecto)
+    # "src/kvm/KvmClientService.cpp"
+    # "src/kvm/KvmP4Decoder.cpp"
+    # "src/kvm/KvmClientView.cpp"
     "src/ui/views/TlvBrowserView.cpp"
     "src/ui/views/MeshConfigView.cpp"
     "src/ui/views/RadioConfigView.cpp"

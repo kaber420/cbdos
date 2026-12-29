@@ -5,6 +5,10 @@
   "build": {
     "includeDir": "include",
     "srcDir": "src",
+    "srcFilter": [
+      "+<*>",
+      "-<kvm/*>"
+    ],
     "flags": [
       "-I include",
       "-I src/system",

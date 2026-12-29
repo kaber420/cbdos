@@ -16,7 +16,9 @@
 #include "views/LuappView.hpp"
 #include "views/MeshCoreView.hpp"
 #include "views/LandscapeTestView.hpp"
+#if defined(CONFIG_CBDOS_ENABLE_KVM)
 #include "../kvm/KvmClientView.hpp"
+#endif
 #include "../apps/kerberos/KerberosView.hpp"
 #include "../lua/LuappManager.hpp"
 
@@ -407,6 +409,7 @@ void AppRegistry::initSystemApps() {
         }
     });
 
+#if defined(CONFIG_CBDOS_ENABLE_KVM)
     // Cliente KVM Panorámico (Hardware P4)
     registerApp({
         "kvm_client",
@@ -419,6 +422,7 @@ void AppRegistry::initSystemApps() {
             UIManager::getInstance().pushView(std::make_shared<KvmClientView>());
         }
     });
+#endif
 }
 
 void AppRegistry::registerApp(const AppDescriptor& app) {
