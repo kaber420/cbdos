@@ -69,7 +69,7 @@ void DashboardView::setupLayout() {
     lv_obj_set_flex_flow(m_container, LV_FLEX_FLOW_ROW_WRAP);
     lv_obj_set_flex_align(m_container, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     lv_obj_set_style_pad_row(m_container, gap, 0);
-    lv_obj_set_style_pad_column(m_container, std::max<int32_t>(6, gap / 2), 0);
+    lv_obj_set_style_pad_column(m_container, std::max<int32_t>(10, (gap * 2) / 3), 0);
     lv_obj_set_style_pad_hor(m_container, gap, 0);
     lv_obj_set_style_pad_ver(m_container, gap, 0);
 }
@@ -114,17 +114,12 @@ void DashboardView::createCards() {
         lv_obj_set_style_bg_opa(btnIcon, LV_OPA_60, 0);
         lv_obj_set_style_border_color(btnIcon, lv_color_hex(app->accentColor), 0);
         lv_obj_set_style_border_width(btnIcon, 1, 0);
-        lv_obj_set_style_border_opa(btnIcon, LV_OPA_60, 0);
-        lv_obj_set_style_shadow_width(btnIcon, 12, 0);
-        lv_obj_set_style_shadow_color(btnIcon, lv_color_black(), 0);
-        lv_obj_set_style_shadow_opa(btnIcon, LV_OPA_40, 0);
+        lv_obj_set_style_border_opa(btnIcon, LV_OPA_30, 0);
+        lv_obj_set_style_shadow_width(btnIcon, 0, 0);
         lv_obj_set_style_pad_all(btnIcon, 0, 0);
 
         lv_obj_set_style_border_width(btnIcon, 2, LV_STATE_PRESSED);
-        lv_obj_set_style_border_opa(btnIcon, LV_OPA_100, LV_STATE_PRESSED);
-        lv_obj_set_style_shadow_width(btnIcon, 20, LV_STATE_PRESSED);
-        lv_obj_set_style_shadow_color(btnIcon, lv_color_hex(app->accentColor), LV_STATE_PRESSED);
-        lv_obj_set_style_shadow_opa(btnIcon, LV_OPA_80, LV_STATE_PRESSED);
+        lv_obj_set_style_border_opa(btnIcon, LV_OPA_90, LV_STATE_PRESSED);
         lv_obj_set_style_bg_color(btnIcon, lv_color_hex(palette.panelBorder), LV_STATE_PRESSED);
 
         lv_obj_t* iconObj = nullptr;

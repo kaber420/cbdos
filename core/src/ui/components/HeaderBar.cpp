@@ -1,6 +1,7 @@
 #include "HeaderBar.hpp"
 #include "ThemeEngine.hpp"
 #include "../UiMetrics.hpp"
+#include "../assets/SystemIcons.hpp"
 #include "../themes/DefaultTheme.h"
 #include "cbdos/system.hpp"
 #include "cbdos/display.hpp"
@@ -371,6 +372,7 @@ void HeaderBar::setRailItems(const std::vector<RailItem>& items) {
     for (const auto& item : items) {
         RailButtonSlot slot;
         slot.id = item.id;
+        slot.iconSource = item.iconSource;
         slot.symbol = item.symbol.empty() ? LV_SYMBOL_FILE : item.symbol;
         slot.accentColor = item.accentColor;
         slot.onClick = item.onClick;
@@ -394,23 +396,38 @@ void HeaderBar::rebuildRailButtons() {
     if (!m_leftBox || !lv_obj_is_valid(m_leftBox)) return;
 
     const auto& palette = ThemeEngine::getInstance().getPalette();
+    const UiMetrics metrics = UiMetrics::current();
+    const int32_t btnSize = metrics.sidebarButtonSize();
+    const int32_t railIconPx = std::max<int32_t>(20, (btnSize * 60) / 100);
+
     for (size_t i = 0; i < m_railSlots.size(); ++i) {
         auto& slot = m_railSlots[i];
         if (slot.btn && lv_obj_is_valid(slot.btn)) {
             lv_obj_delete(slot.btn);
         }
+        slot.lbl = nullptr;
+        slot.iconImg = nullptr;
+
         slot.btn = lv_button_create(m_leftBox);
-        lv_obj_set_size(slot.btn, 44, 44);
+        lv_obj_set_size(slot.btn, btnSize, btnSize);
         lv_obj_set_style_shadow_width(slot.btn, 0, 0);
         lv_obj_set_style_border_width(slot.btn, 0, 0);
         lv_obj_set_user_data(slot.btn, reinterpret_cast<void*>(static_cast<uintptr_t>(i)));
         lv_obj_add_event_cb(slot.btn, railItemEventHandler, LV_EVENT_CLICKED, this);
 
-        slot.lbl = lv_label_create(slot.btn);
-        lv_label_set_text(slot.lbl, slot.symbol.c_str());
-        lv_obj_set_style_text_color(slot.lbl, lv_color_hex(palette.textSecondary), 0);
-        lv_obj_set_style_text_font(slot.lbl, &lv_font_montserrat_16, 0);
-        lv_obj_center(slot.lbl);
+        if (!slot.iconSource.empty()) {
+            slot.iconImg = SystemIcons::createIcon(slot.btn, slot.iconSource, railIconPx);
+        }
+        if (slot.iconImg) {
+            lv_obj_center(slot.iconImg);
+            lv_obj_remove_flag(slot.iconImg, LV_OBJ_FLAG_CLICKABLE);
+        } else {
+            slot.lbl = lv_label_create(slot.btn);
+            lv_label_set_text(slot.lbl, slot.symbol.c_str());
+            lv_obj_set_style_text_color(slot.lbl, lv_color_hex(palette.textSecondary), 0);
+            lv_obj_set_style_text_font(slot.lbl, &lv_font_montserrat_16, 0);
+            lv_obj_center(slot.lbl);
+        }
 
         if (!isSideBarLayout()) {
             lv_obj_add_flag(slot.btn, LV_OBJ_FLAG_HIDDEN);
@@ -1016,12 +1033,16 @@ void HeaderBar::applyRailVisualStyle() {
             lv_obj_set_style_text_font(m_lblBack, iconFont, 0);
         }
     }
+    const int32_t railIconPx = std::max<int32_t>(20, (btnSize * 60) / 100);
     for (size_t i = 0; i < m_railSlots.size(); ++i) {
         auto& slot = m_railSlots[i];
         if (slot.btn && lv_obj_is_valid(slot.btn)) {
             lv_obj_move_to_index(slot.btn, static_cast<int32_t>(i + 1));
             lv_obj_remove_flag(slot.btn, LV_OBJ_FLAG_HIDDEN);
-            if (slot.lbl && lv_obj_is_valid(slot.lbl)) {
+            if (slot.iconImg && lv_obj_is_valid(slot.iconImg)) {
+                lv_image_set_scale(slot.iconImg, (railIconPx * 256) / 48);
+                lv_obj_center(slot.iconImg);
+            } else if (slot.lbl && lv_obj_is_valid(slot.lbl)) {
                 lv_obj_set_style_text_font(slot.lbl, iconFont, 0);
             }
         }

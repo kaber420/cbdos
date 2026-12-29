@@ -25,6 +25,7 @@ enum class HeaderLayoutResolved : uint8_t {
 
 struct RailItem {
     std::string id;
+    std::string iconSource;   // ID de SystemIcons (ARGB8888 real), vacío = usa symbol
     std::string symbol;
     uint32_t accentColor = 0; // 0 = usa color por defecto del tema
     std::function<void()> onClick;
@@ -94,11 +95,13 @@ private:
 
     struct RailButtonSlot {
         std::string id;
+        std::string iconSource;
         std::string symbol;
         uint32_t accentColor = 0;
         std::function<void()> onClick;
         lv_obj_t* btn = nullptr;
         lv_obj_t* lbl = nullptr;
+        lv_obj_t* iconImg = nullptr;
     };
 
     lv_obj_t* m_parentScreen;

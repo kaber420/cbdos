@@ -34,10 +34,11 @@ El gestor [`ShellLayoutManager`](file:///home/kaber420/Documentos/proyectos/cbdo
 
 ## 3. Componentes
 
-### 3.1 `AppDrawerView` (Menú de Apps tipo Android)
+### 3.1 `AppDrawerView` (Menú de Apps Paginado tipo Android)
 - Ubicación: [`AppDrawerView.hpp`](file:///home/kaber420/Documentos/proyectos/cbdos/core/src/ui/views/AppDrawerView.hpp) / [`AppDrawerView.cpp`](file:///home/kaber420/Documentos/proyectos/cbdos/core/src/ui/views/AppDrawerView.cpp).
-- Muestra **todas** las aplicaciones visibles de `AppRegistry` con dimensiones proporcionales desde [`UiMetrics.hpp`](file:///home/kaber420/Documentos/proyectos/cbdos/core/src/ui/UiMetrics.hpp) (`appGridIconSize()`, `appGridItemWidth()`, `appGridIconRadius()`, `appGridGlyphSize()`, `appGridGap()`).
-- Indica con un punto discreto de acento qué apps están fijadas en el Dashboard.
+- **Paginado horizontal nativo LVGL v9** (`LV_DIR_HOR`, `LV_SCROLL_SNAP_CENTER`, `LV_OBJ_FLAG_SCROLL_ONE`) con indicadores inferiores clicables (puntitos).
+- Calcula dinámicamente `cols × rows` por página a partir del espacio disponible y las métricas proporcionales de [`UiMetrics.hpp`](file:///home/kaber420/Documentos/proyectos/cbdos/core/src/ui/UiMetrics.hpp) (`appGridIconSize()`, `appGridItemWidth()`, `appGridIconRadius()`, `appGridGlyphSize()`, `appGridGap()`), evitando mostrar todas las apps apretadas a la vez.
+- Tarjetas limpias (sin sombras pesadas, borde sutil `LV_OPA_30`) con un punto indicador de acento en las que están fijadas en el Dashboard.
 - **Pulsación larga** abre un menú contextual ligero en `lv_layer_top()` para:
   - Añadir / Quitar del Dashboard.
   - Añadir / Quitar de la Barra Lateral.
@@ -49,7 +50,8 @@ El gestor [`ShellLayoutManager`](file:///home/kaber420/Documentos/proyectos/cbdo
 - Al volver al Dashboard (`onShow()`), refresca el grid para reflejar cambios hechos desde el Menú de Apps.
 
 ### 3.3 `HeaderBar` (Rail Dinámico Genérico)
-- Expone `struct RailItem { id, symbol, accentColor, onClick }`, `setRailItems(...)` y `setActiveRailItem(...)`.
+- Expone `struct RailItem { id, iconSource, symbol, accentColor, onClick }`, `setRailItems(...)` y `setActiveRailItem(...)`.
+- Renderiza el **icono real (`SystemIcons`)** escalado proporcionalmente cuando `iconSource` está presente, reservando `symbol` para acciones de sistema (`sys:home`, `sys:apps`, `sys:settings`) o apps sin imagen ARGB8888.
 - Ya no tiene botones fijos hardcodeados (`Home` / `Settings`). Renderiza dinámicamente los slots entregados por `UIManager::rebuildHeaderRail()`.
 - Conserva `m_btnBack` en la posición superior (índice 0) cuando `m_viewStack.size() > 1`, con pulsación larga para cierre forzado.
 - Mantiene el marcador vertical activo (`m_railMarker`) alineado dinámicamente al elemento activo (o a `m_btnBack` si la vista actual no está anclada en el rail).

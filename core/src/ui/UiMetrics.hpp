@@ -80,23 +80,23 @@ struct UiMetrics {
     }
 
     int32_t appGridIconSize() const {
-        return clampPct(std::min(width, height), 155, 56, 84);
+        return clampPct(std::min(width, height), 175, 62, 92);
     }
 
     int32_t appGridItemWidth() const {
-        return (appGridIconSize() * 155) / 100;
+        return (appGridIconSize() * 145) / 100;
     }
 
     int32_t appGridIconRadius() const {
-        return std::max<int32_t>(14, (appGridIconSize() * 28) / 100);
+        return std::max<int32_t>(16, (appGridIconSize() * 30) / 100);
     }
 
     int32_t appGridGlyphSize() const {
-        return (appGridIconSize() * 56) / 100;
+        return (appGridIconSize() * 58) / 100;
     }
 
     int32_t appGridGap() const {
-        return clampPct(width, 20, 8, 18);
+        return clampPct(width, 40, 14, 30);
     }
 
     int32_t keyboardHeight() const {

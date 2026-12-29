@@ -544,6 +544,7 @@ void UIManager::rebuildHeaderRail() {
         if (entryId == ShellLayoutManager::RAIL_SYS_HOME) {
             items.push_back({
                 entryId,
+                "",
                 LV_SYMBOL_HOME,
                 0,
                 [this]() { this->returnToRootView(); }
@@ -551,6 +552,7 @@ void UIManager::rebuildHeaderRail() {
         } else if (entryId == ShellLayoutManager::RAIL_SYS_APPS) {
             items.push_back({
                 entryId,
+                "",
                 LV_SYMBOL_LIST,
                 0,
                 [this]() { this->openAppDrawer(); }
@@ -559,6 +561,7 @@ void UIManager::rebuildHeaderRail() {
 #if !CBDOS_FEATURE_KIOSK_LOCK
             items.push_back({
                 entryId,
+                "",
                 LV_SYMBOL_SETTINGS,
                 0,
                 [this]() {
@@ -576,11 +579,13 @@ void UIManager::rebuildHeaderRail() {
         } else {
             const AppDescriptor* app = registry.findApp(entryId);
             if (!app) continue;
+            std::string iconSrc = (app->icon.type == IconType::SYSTEM_BUILTIN) ? app->icon.source : "";
             std::string sym = app->icon.fallbackSymbol.empty() ? LV_SYMBOL_FILE : app->icon.fallbackSymbol;
             std::string appTitle = app->title;
             auto launch = app->launchAction;
             items.push_back({
                 app->id,
+                iconSrc,
                 sym,
                 app->accentColor,
                 [this, appTitle, launch]() {
