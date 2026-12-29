@@ -28,15 +28,18 @@ public:
     void stop();
     void seek(uint32_t targetSec);
 
-    bool isPlaying() const { return m_isPlaying; }
-    bool isPaused() const { return m_isPaused; }
+    bool isPlaying() const { return m_isPlaying && !m_isPaused; }
+    bool isPaused() const { return m_isPlaying && m_isPaused; }
     bool isStream() const { return m_isStream; }
+    bool hasActiveTrack() const { return !m_currentFile.empty() && !m_isStream; }
+    bool consumeTrackFinished();
     
     uint32_t getCurrentTimeSec() const;
     uint32_t getTotalTimeSec() const { return m_totalTimeSec; }
     float getProgress() const;
     
     const std::string& getCurrentFilePath() const { return m_currentFile; }
+    TrackMetadata getTrackMetadata() const;
     std::string getCurrentTrackTitle() const;
     std::string getFormatString() const;
     AudioFormat getFormat() const { return m_format; }
@@ -75,7 +78,10 @@ private:
     volatile bool m_isPlaying = false;
     volatile bool m_isPaused = false;
     volatile bool m_stopRequested = false;
+    volatile bool m_trackFinishedNaturally = false;
     volatile int32_t m_seekRequestSec = -1;
+
+    TrackMetadata m_metadata;
     
     cbdos::rtos::TaskHandle m_taskHandle = nullptr;
     cbdos::rtos::MutexHandle m_mutex = nullptr;

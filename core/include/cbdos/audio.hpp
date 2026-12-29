@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <cstddef>
+#include <string>
 
 namespace cbdos {
 namespace audio {
@@ -19,6 +20,17 @@ struct AudioStats {
     uint8_t channels;
     uint32_t bitRate;
     uint8_t bufferPercent;
+};
+
+struct TrackMetadata {
+    std::string title;
+    std::string artist;
+    std::string album;
+    std::string coverLvglPath; // ej: "A:/.cbdos_cover_0.jpg" o "A:/musica/cover.jpg", vacio si no hay
+    uint16_t coverWidth = 0;
+    uint16_t coverHeight = 0;
+    bool hasMetadata = false;
+    bool hasCover = false;
 };
 
 // Grabación de Audio y Captura de Micrófono
@@ -84,6 +96,12 @@ void playBeep();
 void seek(uint32_t seconds);
 uint32_t getCurrentTimeSec();
 uint32_t getTotalTimeSec();
+bool isPlaying();
+bool isPaused();
+bool hasActiveTrack();
+std::string getCurrentFilePath();
+TrackMetadata getTrackMetadata();
+bool consumeTrackFinished();
 bool writeAudio(const void* src, size_t size);
 AudioStats getStats();
 

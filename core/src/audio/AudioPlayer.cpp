@@ -1,4 +1,5 @@
 #include "AudioPlayer.hpp"
+#include "Id3Metadata.hpp"
 #include "cbdos/network.hpp"
 #include "cbdos/log.hpp"
 #include "cbdos/memory.hpp"
@@ -234,6 +235,7 @@ void AudioPlayer::seek(uint32_t targetSec) {
 void AudioPlayer::stop() {
     m_stopRequested = true;
     m_isPaused = false;
+    m_trackFinishedNaturally = false;
     if (m_taskHandle) {
         int timeout = 150;
         while (m_isPlaying && timeout-- > 0) {
@@ -241,6 +243,25 @@ void AudioPlayer::stop() {
         }
     }
     m_isPlaying = false;
+}
+
+bool AudioPlayer::consumeTrackFinished() {
+    if (m_trackFinishedNaturally) {
+        m_trackFinishedNaturally = false;
+        return true;
+    }
+    return false;
+}
+
+TrackMetadata AudioPlayer::getTrackMetadata() const {
+    TrackMetadata copy;
+    if (m_mutex && cbdos::rtos::lockMutex(m_mutex, 50)) {
+        copy = m_metadata;
+        cbdos::rtos::unlockMutex(m_mutex);
+    } else {
+        copy = m_metadata;
+    }
+    return copy;
 }
 
 static uint32_t getID3v2Size(FILE* f) {
@@ -351,6 +372,7 @@ bool AudioPlayer::play(const char* filepath) {
     m_file = f;
     m_currentFile = filepath;
     m_format = detectFormat(filepath);
+    m_isStream = false;
     m_bytesProcessed = 0;
     m_currentSec = 0;
     m_totalTimeSec = 0;
@@ -358,7 +380,12 @@ bool AudioPlayer::play(const char* filepath) {
     m_isPlaying = true;
     m_isPaused = false;
     m_stopRequested = false;
+    m_trackFinishedNaturally = false;
     m_seekRequestSec = -1;
+
+    TrackMetadata meta;
+    parseTrackMetadata(filepath, meta);
+    m_metadata = meta;
 
     CBD_LOG_I(TAG, "Iniciando Helix Audio Player para: %s (Tamano: %lu KB, Formato: %d)",
              filepath, m_fileSize / 1024, (int)m_format);
@@ -725,6 +752,9 @@ void AudioPlayer::runPlayback() {
 
     m_isPlaying = false;
     m_isPaused = false;
+    if (!m_stopRequested && !m_isStream) {
+        m_trackFinishedNaturally = true;
+    }
     m_taskHandle = nullptr;
     CBD_LOG_I(TAG, "Reproduccion finalizada");
 }

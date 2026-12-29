@@ -64,6 +64,30 @@ uint32_t getTotalTimeSec() {
     return AudioPlayer::getInstance().getTotalTimeSec();
 }
 
+bool isPlaying() {
+    return AudioPlayer::getInstance().isPlaying();
+}
+
+bool isPaused() {
+    return AudioPlayer::getInstance().isPaused();
+}
+
+bool hasActiveTrack() {
+    return AudioPlayer::getInstance().hasActiveTrack();
+}
+
+std::string getCurrentFilePath() {
+    return AudioPlayer::getInstance().getCurrentFilePath();
+}
+
+TrackMetadata getTrackMetadata() {
+    return AudioPlayer::getInstance().getTrackMetadata();
+}
+
+bool consumeTrackFinished() {
+    return AudioPlayer::getInstance().consumeTrackFinished();
+}
+
 AudioStats getStats() {
     return AudioPlayer::getInstance().getStats();
 }

@@ -88,6 +88,7 @@ set(CORE_SRCS
     "src/ui/modals/StaffPinModal.cpp"
     "src/ui/modals/LockPinModal.cpp"
     "src/audio/AudioPlayer.cpp"
+    "src/audio/Id3Metadata.cpp"
     "src/audio/WavRecorder.cpp"
     "src/audio/RadioManager.cpp"
     "src/tlv/mesh_header.cpp"
