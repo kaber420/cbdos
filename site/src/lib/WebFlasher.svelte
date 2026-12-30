@@ -38,6 +38,7 @@
   let localFile = $state<File | null>(null);
   let localSha256 = $state<string | null>(null);
   let fileInputEl: HTMLInputElement | null = $state(null);
+  let noReset = $state(false);
   let flashing = $state(false);
   let flashProgress = $state(0);
   let logLines = $state<string[]>([]);
@@ -269,36 +270,9 @@
         port = null;
       }
 
-      // Fase 2 — ROM bootloader (placa nueva, vacía o sin banner).
+      // Solo lectura en caliente del banner CBDos (cero resets, nunca deja pantalla negra).
       if (!installed) {
-        try {
-          log('Preguntando al bootloader qué chip es…');
-          port = await pickPort();
-          const chip = await detectChip(port);
-          if (chip) {
-            chipFound = chip;
-            log(`Chip: ${chip.desc} · MAC ${chip.mac} · Flash ${chip.flashSize} · XTAL ${chip.crystal}MHz.`);
-            const up = chip.desc.toUpperCase();
-            if (up.includes('P4')) {
-              if (/V3\./i.test(chip.desc) || /REV(?:ISION)?\s*3/i.test(chip.desc)) {
-                selectBoard('jc1060p470');
-              } else {
-                selectBoard('jc4880p443');
-              }
-            } else if (up.includes('S3')) {
-              selectBoard('jc3248w535');
-            }
-            log('Placa devuelta a modo app. Pulsa Detectar de nuevo para leer el firmware.');
-          } else {
-            detectError = 'Ni CBDos ni el bootloader responden. Revisa cable de datos, puerto USB-Serial/JTAG y alimentación.';
-          }
-        } catch (e: any) {
-          if (e?.name === 'NotFoundError') log('Selección de puerto cancelada.');
-          else detectError = `Bootloader inaccesible: ${e?.message ?? e}`;
-        } finally {
-          await closeQuiet(port);
-          port = null;
-        }
+        detectError = 'No se recibió banner CBDos en caliente. Selecciona tu placa manualmente arriba.';
       }
     } finally {
       detecting = false;
@@ -373,7 +347,10 @@
 
       const { Transport, ESPLoader } = await import('esptool-js');
       port = await (navigator as any).serial.requestPort();
-      transport = new Transport(port, true);
+      const info = port.getInfo?.() ?? {};
+      const isUsbJtag = info.usbProductId === 0x1001;
+      const effectiveBaud = isUsbJtag ? 115200 : board.baud;
+      transport = new Transport(port, false);
       const terminal = {
         clean: () => {},
         writeLine: (d: string) => log(d.replace(/\x1b\[[0-9;]*m/g, '')),
@@ -381,12 +358,14 @@
       };
       const loader = new ESPLoader({
         transport,
-        baudrate: board.baud,
+        baudrate: effectiveBaud,
         terminal,
         enableTracing: false,
+        debugLogging: true,
       });
-      log(`Conectando (${board.soc} @${board.baud})…`);
-      const chip = await loader.main();
+      const resetMode = noReset ? 'no_reset' : 'default_reset';
+      log(`Conectando (${board.soc} @${effectiveBaud}${isUsbJtag ? ' USB-JTAG' : ''}, ${resetMode})…`);
+      const chip = await loader.main(resetMode);
       const chipUp = String(chip).toUpperCase();
       const wantP4 = board.soc.toLowerCase().includes('p4');
       const wantS3 = board.soc.toLowerCase().includes('s3');
@@ -560,6 +539,10 @@
         {flashing ? `Flasheando ${flashProgress}%…` : '⚡ 2. Flashear @0x0'}
       </button>
     </div>
+    <label class="no-reset-opt">
+      <input type="checkbox" bind:checked={noReset} disabled={flashing} />
+      <span>Placa ya en modo download (<code>no_reset</code>)</span>
+    </label>
     {#if localFile}
       <div class="local-info">
         <strong>{localFile.name}</strong>
@@ -642,6 +625,9 @@
     border-radius: var(--radius-sm); padding: 1rem; margin-bottom: 1.2rem; }
   .local-info { font-family: var(--font-mono); font-size: 0.78rem; color: var(--text-main);
     display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.6rem; }
+  .no-reset-opt { display: flex; align-items: center; gap: 0.5rem; font-size: 0.8rem;
+    color: var(--text-muted); margin-bottom: 0.8rem; cursor: pointer; }
+  .no-reset-opt code { font-family: var(--font-mono); color: var(--cyan-core); }
   .sha-ok { color: var(--green-matrix); }
   .sha-warn { color: var(--amber-core); }
   .progress { height: 8px; background: rgba(255,255,255,.06); border-radius: 4px; overflow: hidden; margin-bottom: 0.8rem; }
