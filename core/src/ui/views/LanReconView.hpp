@@ -36,6 +36,9 @@ private:
     static void pingBtnCb(lv_event_t* e);
     static void pingHostBtnCb(lv_event_t* e);
 
+    void buildReconTab(lv_obj_t* tab);
+    void buildToolsTab(lv_obj_t* tab);
+
     void refreshFromService(bool force = false);
     void rebuildHostList(const std::vector<cbdos::network::LanHostInfo>& hosts);
     void updateScanButton(bool scanning);
@@ -43,6 +46,8 @@ private:
     static const char* phaseToText(cbdos::network::LanScanPhase phase);
     static const char* hostIcon(const cbdos::network::LanHostInfo& host);
     static const char* portShortName(uint16_t port);
+
+    lv_obj_t* m_tabview = nullptr;
 
     lv_obj_t* m_lblNetInfo = nullptr;
     lv_obj_t* m_lblCount = nullptr;
@@ -52,8 +57,9 @@ private:
     lv_obj_t* m_bar = nullptr;
     lv_obj_t* m_lblPhase = nullptr;
     lv_obj_t* m_list = nullptr;
-    // v2: CIDR arbitrario (red ruteada) + ping individual.
-    lv_obj_t* m_taCidr = nullptr;
+    // Objetivo unificado: vacio = LAN local, IP sola = /32, CIDR = rango.
+    lv_obj_t* m_taTarget = nullptr;
+    // Tools tab: ping individual.
     lv_obj_t* m_taPing = nullptr;
     lv_obj_t* m_lblPingResult = nullptr;
 

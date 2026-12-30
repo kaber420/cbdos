@@ -89,8 +89,20 @@ std::string toLowerAscii(const std::string& s) {
 
 bool parseCidr(const std::string& cidr, uint32_t& outNet, uint32_t& outMask) {
     const std::string t = trimAscii(cidr);
+    if (t.empty()) {
+        return false;
+    }
     const size_t slash = t.find('/');
-    if (slash == std::string::npos || slash == 0 || slash + 1 >= t.size()) {
+    if (slash == std::string::npos) {
+        uint32_t ip = 0;
+        if (!parseIpv4Uint32(t, ip)) {
+            return false;
+        }
+        outMask = 0xFFFFFFFFu;
+        outNet = ip;
+        return true;
+    }
+    if (slash == 0 || slash + 1 >= t.size()) {
         return false;
     }
     const std::string ipPart = trimAscii(t.substr(0, slash));
@@ -110,8 +122,6 @@ bool parseCidr(const std::string& cidr, uint32_t& outNet, uint32_t& outMask) {
         if (std::sscanf(maskPart.c_str(), "%u%c", &prefix, &tail) != 1 || prefix == 0 || prefix > 32) {
             return false;
         }
-        // /31 y /32 no tienen hosts utiles para sweep (solo 1-2 IPs).
-        // Los aceptamos pero el builder los capara.
         mask = prefixToMask(static_cast<uint8_t>(prefix));
     }
     outMask = mask;
@@ -124,16 +134,34 @@ bool buildTargetsFromCidr(const std::string& cidr,
                           std::vector<std::string>& out,
                           size_t maxHosts) {
     out.clear();
+    if (maxHosts == 0) {
+        return false;
+    }
     uint32_t net = 0, mask = 0;
     if (!parseCidr(cidr, net, mask)) {
         return false;
     }
-    const uint32_t bcast = net | ~mask;
-    if (bcast <= net + 1) {
-        return false;  // /31//32 sin rango util
+    if (mask == 0xFFFFFFFFu) {
+        // /32 explicito (o IP sola): escaneo de un unico host.
+        out.push_back(formatIpv4Uint32(net));
+        return true;
     }
     uint32_t exclude = 0;
     const bool hasExclude = !excludeIp.empty() && parseIpv4Uint32(excludeIp, exclude);
+    if (mask == 0xFFFFFFFEu) {
+        // /31 (RFC 3021): ambas direcciones son utilizables.
+        for (uint32_t addr = net; addr <= net + 1 && out.size() < maxHosts; ++addr) {
+            if (hasExclude && addr == exclude) {
+                continue;
+            }
+            out.push_back(formatIpv4Uint32(addr));
+        }
+        return !out.empty();
+    }
+    const uint32_t bcast = net | ~mask;
+    if (bcast <= net + 1) {
+        return false;
+    }
     for (uint32_t addr = net + 1; addr < bcast && out.size() < maxHosts; ++addr) {
         if (hasExclude && addr == exclude) {
             continue;

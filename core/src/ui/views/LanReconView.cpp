@@ -42,79 +42,217 @@ bool LanReconView::onCreate(lv_obj_t* parent) {
     if (!parent) return false;
     UIManager::getInstance().getHeaderBar().setTitle("LAN Recon");
 
-    // Contenedor raiz: columna vertical con scroll.
+    // Contenedor raiz sin scroll: contiene el TabView (Recon + Tools).
     m_container = lv_obj_create(parent);
     lv_obj_set_size(m_container, LV_PCT(100), LV_PCT(100));
     lv_obj_set_style_bg_opa(m_container, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(m_container, 0, 0);
     lv_obj_set_style_radius(m_container, 0, 0);
-    lv_obj_set_style_pad_all(m_container, 8, 0);
-    lv_obj_set_style_pad_row(m_container, 8, 0);
-    lv_obj_set_flex_flow(m_container, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_scrollbar_mode(m_container, LV_SCROLLBAR_MODE_AUTO);
+    lv_obj_set_style_pad_all(m_container, 6, 0);
+    DefaultTheme::disableScroll(m_container);
 
-    // ── Header / Control bar ──────────────────────────────────────
-    lv_obj_t* header = lv_obj_create(m_container);
+    m_tabview = lv_tabview_create(m_container);
+    lv_tabview_set_tab_bar_position(m_tabview, LV_DIR_TOP);
+    lv_tabview_set_tab_bar_size(m_tabview, 36);
+    lv_obj_set_size(m_tabview, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_opa(m_tabview, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(m_tabview, 0, 0);
+
+    lv_obj_t* tabBar = lv_tabview_get_tab_bar(m_tabview);
+    DefaultTheme::applySunkenCard(tabBar, 10);
+    lv_obj_set_style_pad_all(tabBar, 2, 0);
+    lv_obj_set_style_pad_column(tabBar, 4, 0);
+
+    lv_obj_t* tabRecon = lv_tabview_add_tab(m_tabview, "Recon");
+    lv_obj_t* tabTools = lv_tabview_add_tab(m_tabview, "Tools");
+
+    lv_obj_t* content = lv_tabview_get_content(m_tabview);
+    DefaultTheme::disableScroll(content);
+    lv_obj_set_scroll_snap_x(content, LV_SCROLL_SNAP_NONE);
+    lv_obj_set_scroll_snap_y(content, LV_SCROLL_SNAP_NONE);
+    lv_obj_set_style_pad_all(content, 0, 0);
+
+    uint32_t btnCnt = lv_obj_get_child_count(tabBar);
+    for (uint32_t i = 0; i < btnCnt; ++i) {
+        lv_obj_t* btn = lv_obj_get_child(tabBar, i);
+        if (!btn) continue;
+        lv_obj_set_style_radius(btn, 8, 0);
+        lv_obj_set_style_bg_color(btn, lv_color_hex(0x1B1E29), 0);
+        lv_obj_set_style_bg_opa(btn, LV_OPA_60, 0);
+        lv_obj_set_style_text_color(btn, DefaultTheme::getMutedTextColor(), 0);
+        lv_obj_set_style_border_width(btn, 0, 0);
+
+        lv_obj_t* lbl = lv_obj_get_child(btn, 0);
+        if (lbl) {
+            lv_obj_set_style_text_font(lbl, &lv_font_montserrat_12, 0);
+        }
+
+        lv_obj_set_style_bg_color(btn, lv_color_hex(0x242838), LV_STATE_CHECKED);
+        lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, LV_STATE_CHECKED);
+        lv_obj_set_style_text_color(btn, DefaultTheme::getPrimaryAccent(), LV_STATE_CHECKED);
+        lv_obj_set_style_border_color(btn, DefaultTheme::getPrimaryAccent(), LV_STATE_CHECKED);
+        lv_obj_set_style_border_width(btn, 1, LV_STATE_CHECKED);
+    }
+
+    buildReconTab(tabRecon);
+    buildToolsTab(tabTools);
+
+    // Timer de refresco reactivo en Core 1 (baja frecuencia).
+    m_pollTimer = lv_timer_create(pollTimerCb, 400, this);
+
+    refreshFromService(true);
+    return true;
+}
+
+void LanReconView::buildReconTab(lv_obj_t* tab) {
+    DefaultTheme::disableScroll(tab);
+    lv_obj_set_style_bg_opa(tab, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_pad_all(tab, 6, 0);
+    lv_obj_set_style_pad_row(tab, 6, 0);
+    lv_obj_set_flex_flow(tab, LV_FLEX_FLOW_COLUMN);
+
+    // ── Header compacto (info + export, objetivo + scan, progreso) ──
+    lv_obj_t* header = lv_obj_create(tab);
     lv_obj_set_width(header, LV_PCT(100));
     lv_obj_set_height(header, LV_SIZE_CONTENT);
-    DefaultTheme::applyRaisedCard(header, 12);
+    DefaultTheme::applyRaisedCard(header, 10);
     lv_obj_set_flex_flow(header, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(header, 10, 0);
+    lv_obj_set_style_pad_all(header, 8, 0);
     lv_obj_set_style_pad_row(header, 6, 0);
     DefaultTheme::disableScroll(header);
 
-    m_lblNetInfo = lv_label_create(header);
+    // Fila 1: Info de red + contador | boton compacto CSV
+    lv_obj_t* infoRow = lv_obj_create(header);
+    lv_obj_set_size(infoRow, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(infoRow, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(infoRow, 0, 0);
+    lv_obj_set_style_pad_all(infoRow, 0, 0);
+    lv_obj_set_style_pad_column(infoRow, 6, 0);
+    lv_obj_set_flex_flow(infoRow, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(infoRow, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    DefaultTheme::disableScroll(infoRow);
+
+    lv_obj_t* infoCol = lv_obj_create(infoRow);
+    lv_obj_set_flex_grow(infoCol, 1);
+    lv_obj_set_height(infoCol, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(infoCol, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(infoCol, 0, 0);
+    lv_obj_set_style_pad_all(infoCol, 0, 0);
+    lv_obj_set_style_pad_row(infoCol, 2, 0);
+    lv_obj_set_flex_flow(infoCol, LV_FLEX_FLOW_COLUMN);
+    DefaultTheme::disableScroll(infoCol);
+
+    m_lblNetInfo = lv_label_create(infoCol);
+    lv_obj_set_width(m_lblNetInfo, LV_PCT(100));
+    lv_label_set_long_mode(m_lblNetInfo, LV_LABEL_LONG_CLIP);
     lv_label_set_text(m_lblNetInfo, "Sin red");
     lv_obj_set_style_text_color(m_lblNetInfo, lv_color_white(), 0);
     lv_obj_set_style_text_font(m_lblNetInfo, &lv_font_montserrat_12, 0);
 
-    m_lblCount = lv_label_create(header);
+    m_lblCount = lv_label_create(infoCol);
     lv_label_set_text(m_lblCount, "0 hosts");
     lv_obj_set_style_text_color(m_lblCount, lv_color_hex(kAccent), 0);
     lv_obj_set_style_text_font(m_lblCount, &lv_font_montserrat_12, 0);
 
-    lv_obj_t* btnRow = lv_obj_create(header);
-    lv_obj_set_size(btnRow, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(btnRow, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(btnRow, 0, 0);
-    lv_obj_set_style_pad_all(btnRow, 0, 0);
-    lv_obj_set_flex_flow(btnRow, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(btnRow, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    DefaultTheme::disableScroll(btnRow);
-
-    m_btnScan = lv_button_create(btnRow);
-    lv_obj_set_size(m_btnScan, LV_PCT(48), 40);
-    lv_obj_set_style_bg_color(m_btnScan, lv_color_hex(kAccent), 0);
-    lv_obj_set_style_radius(m_btnScan, 10, 0);
-    lv_obj_add_event_cb(m_btnScan, scanBtnCb, LV_EVENT_CLICKED, this);
-    m_lblScan = lv_label_create(m_btnScan);
-    lv_label_set_text(m_lblScan, "Iniciar Escaneo");
-    lv_obj_set_style_text_color(m_lblScan, lv_color_black(), 0);
-    lv_obj_center(m_lblScan);
-
-    m_btnExport = lv_button_create(btnRow);
-    lv_obj_set_size(m_btnExport, LV_PCT(48), 40);
+    m_btnExport = lv_button_create(infoRow);
+    lv_obj_set_size(m_btnExport, 58, 32);
     lv_obj_set_style_bg_color(m_btnExport, lv_color_hex(0x1F293D), 0);
     lv_obj_set_style_border_color(m_btnExport, lv_color_hex(kAccent), 0);
     lv_obj_set_style_border_width(m_btnExport, 1, 0);
-    lv_obj_set_style_radius(m_btnExport, 10, 0);
+    lv_obj_set_style_radius(m_btnExport, 8, 0);
     lv_obj_add_event_cb(m_btnExport, exportBtnCb, LV_EVENT_CLICKED, this);
     lv_obj_t* lblExp = lv_label_create(m_btnExport);
-    lv_label_set_text(lblExp, "Exportar CSV");
+    lv_label_set_text(lblExp, "CSV");
     lv_obj_set_style_text_color(lblExp, lv_color_hex(kAccent), 0);
+    lv_obj_set_style_text_font(lblExp, &lv_font_montserrat_12, 0);
     lv_obj_center(lblExp);
 
-    // ── v2: fila CIDR (vacio = subred local) ────────────────────────
-    m_taCidr = lv_textarea_create(header);
-    lv_obj_set_width(m_taCidr, LV_PCT(100));
-    lv_textarea_set_one_line(m_taCidr, true);
-    lv_textarea_set_placeholder_text(m_taCidr, "CIDR (vacio=local) ej. 192.168.10.0/24");
-    lv_obj_set_style_text_font(m_taCidr, &lv_font_montserrat_12, 0);
-    // Teclado en pantalla global: sin esto el tactil no puede escribir.
-    UIManager::attachKeyboard(m_taCidr);
+    // Fila 2: Objetivo unificado (vacio=LAN, IP=/32 o CIDR) | Escanear
+    lv_obj_t* targetRow = lv_obj_create(header);
+    lv_obj_set_size(targetRow, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(targetRow, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(targetRow, 0, 0);
+    lv_obj_set_style_pad_all(targetRow, 0, 0);
+    lv_obj_set_style_pad_column(targetRow, 6, 0);
+    lv_obj_set_flex_flow(targetRow, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(targetRow, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    DefaultTheme::disableScroll(targetRow);
 
-    // ── v2: fila ping individual ────────────────────────────────────
-    lv_obj_t* pingRow = lv_obj_create(header);
+    m_taTarget = lv_textarea_create(targetRow);
+    lv_obj_set_flex_grow(m_taTarget, 1);
+    lv_textarea_set_one_line(m_taTarget, true);
+    lv_textarea_set_placeholder_text(m_taTarget, "Objetivo (vacio=LAN, IP o CIDR)");
+    lv_obj_set_style_text_font(m_taTarget, &lv_font_montserrat_12, 0);
+    DefaultTheme::applyTextArea(m_taTarget, 8);
+    // Teclado en pantalla global: sin esto el tactil no puede escribir.
+    UIManager::attachKeyboard(m_taTarget);
+
+    m_btnScan = lv_button_create(targetRow);
+    lv_obj_set_size(m_btnScan, 88, 38);
+    lv_obj_set_style_bg_color(m_btnScan, lv_color_hex(kAccent), 0);
+    lv_obj_set_style_radius(m_btnScan, 8, 0);
+    lv_obj_add_event_cb(m_btnScan, scanBtnCb, LV_EVENT_CLICKED, this);
+    m_lblScan = lv_label_create(m_btnScan);
+    lv_label_set_text(m_lblScan, "Escanear");
+    lv_obj_set_style_text_color(m_lblScan, lv_color_black(), 0);
+    lv_obj_set_style_text_font(m_lblScan, &lv_font_montserrat_12, 0);
+    lv_obj_center(m_lblScan);
+
+    // Fila 3: Progreso delgado integrado en el header
+    m_bar = lv_bar_create(header);
+    lv_obj_set_size(m_bar, LV_PCT(100), 6);
+    lv_obj_set_style_radius(m_bar, 3, LV_PART_MAIN);
+    lv_obj_set_style_radius(m_bar, 3, LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(m_bar, lv_color_hex(0x0F172A), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(m_bar, lv_color_hex(kAccent), LV_PART_INDICATOR);
+    lv_bar_set_range(m_bar, 0, 100);
+    lv_bar_set_value(m_bar, 0, LV_ANIM_OFF);
+
+    m_lblPhase = lv_label_create(header);
+    lv_label_set_text(m_lblPhase, "Listo para escanear");
+    lv_obj_set_style_text_color(m_lblPhase, lv_color_hex(0x94A3B8), 0);
+    lv_obj_set_style_text_font(m_lblPhase, &lv_font_montserrat_12, 0);
+
+    // ── Lista scrollable de hosts (flex column) ───────────────────
+    m_list = lv_obj_create(tab);
+    lv_obj_set_width(m_list, LV_PCT(100));
+    lv_obj_set_flex_grow(m_list, 1);
+    lv_obj_set_style_bg_opa(m_list, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(m_list, 0, 0);
+    lv_obj_set_style_pad_all(m_list, 0, 0);
+    lv_obj_set_style_pad_row(m_list, 8, 0);
+    lv_obj_set_flex_flow(m_list, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_scrollbar_mode(m_list, LV_SCROLLBAR_MODE_AUTO);
+}
+
+void LanReconView::buildToolsTab(lv_obj_t* tab) {
+    lv_obj_set_style_bg_opa(tab, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_pad_all(tab, 6, 0);
+    lv_obj_set_style_pad_row(tab, 8, 0);
+    lv_obj_set_flex_flow(tab, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_scrollbar_mode(tab, LV_SCROLLBAR_MODE_AUTO);
+
+    // ── Tarjeta: Ping ICMP / TCP ──────────────────────────────────
+    lv_obj_t* pingCard = lv_obj_create(tab);
+    lv_obj_set_width(pingCard, LV_PCT(100));
+    lv_obj_set_height(pingCard, LV_SIZE_CONTENT);
+    DefaultTheme::applyRaisedCard(pingCard, 12);
+    lv_obj_set_flex_flow(pingCard, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(pingCard, 10, 0);
+    lv_obj_set_style_pad_row(pingCard, 8, 0);
+    DefaultTheme::disableScroll(pingCard);
+
+    lv_obj_t* title = lv_label_create(pingCard);
+    lv_label_set_text(title, "Ping ICMP / TCP");
+    lv_obj_set_style_text_color(title, lv_color_white(), 0);
+    lv_obj_set_style_text_font(title, &lv_font_montserrat_14, 0);
+
+    lv_obj_t* sub = lv_label_create(pingCard);
+    lv_label_set_text(sub, "Comprueba conectividad y latencia a una IP");
+    lv_obj_set_style_text_color(sub, lv_color_hex(0x94A3B8), 0);
+    lv_obj_set_style_text_font(sub, &lv_font_montserrat_12, 0);
+
+    lv_obj_t* pingRow = lv_obj_create(pingCard);
     lv_obj_set_size(pingRow, LV_PCT(100), LV_SIZE_CONTENT);
     lv_obj_set_style_bg_opa(pingRow, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(pingRow, 0, 0);
@@ -127,8 +265,9 @@ bool LanReconView::onCreate(lv_obj_t* parent) {
     m_taPing = lv_textarea_create(pingRow);
     lv_obj_set_flex_grow(m_taPing, 1);
     lv_textarea_set_one_line(m_taPing, true);
-    lv_textarea_set_placeholder_text(m_taPing, "Ping IP ej. 192.168.1.1");
+    lv_textarea_set_placeholder_text(m_taPing, "IP ej. 192.168.1.1");
     lv_obj_set_style_text_font(m_taPing, &lv_font_montserrat_12, 0);
+    DefaultTheme::applyTextArea(m_taPing, 8);
     UIManager::attachKeyboard(m_taPing);
     // Pre-rellenar con el gateway: un toque a [Ping] funciona sin escribir.
     {
@@ -153,47 +292,17 @@ bool LanReconView::onCreate(lv_obj_t* parent) {
     lv_obj_set_style_text_color(lblPing, lv_color_hex(kAccent), 0);
     lv_obj_center(lblPing);
 
-    m_lblPingResult = lv_label_create(header);
-    lv_label_set_text(m_lblPingResult, "");
+    lv_obj_t* resBox = lv_obj_create(pingCard);
+    lv_obj_set_width(resBox, LV_PCT(100));
+    lv_obj_set_height(resBox, LV_SIZE_CONTENT);
+    DefaultTheme::applySunkenCard(resBox, 8);
+    lv_obj_set_style_pad_all(resBox, 8, 0);
+    DefaultTheme::disableScroll(resBox);
+
+    m_lblPingResult = lv_label_create(resBox);
+    lv_label_set_text(m_lblPingResult, "Sin pruebas aun");
     lv_obj_set_style_text_color(m_lblPingResult, lv_color_hex(0x94A3B8), 0);
     lv_obj_set_style_text_font(m_lblPingResult, &lv_font_montserrat_12, 0);
-
-    // ── Progreso + fase ───────────────────────────────────────────
-    lv_obj_t* progCard = lv_obj_create(m_container);
-    lv_obj_set_width(progCard, LV_PCT(100));
-    lv_obj_set_height(progCard, LV_SIZE_CONTENT);
-    DefaultTheme::applySunkenCard(progCard, 10);
-    lv_obj_set_flex_flow(progCard, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(progCard, 10, 0);
-    lv_obj_set_style_pad_row(progCard, 6, 0);
-    DefaultTheme::disableScroll(progCard);
-
-    m_bar = lv_bar_create(progCard);
-    lv_obj_set_size(m_bar, LV_PCT(100), 12);
-    lv_bar_set_range(m_bar, 0, 100);
-    lv_bar_set_value(m_bar, 0, LV_ANIM_OFF);
-
-    m_lblPhase = lv_label_create(progCard);
-    lv_label_set_text(m_lblPhase, "Listo para escanear");
-    lv_obj_set_style_text_color(m_lblPhase, lv_color_hex(0x94A3B8), 0);
-    lv_obj_set_style_text_font(m_lblPhase, &lv_font_montserrat_12, 0);
-
-    // ── Lista scrollable de hosts (flex column) ───────────────────
-    m_list = lv_obj_create(m_container);
-    lv_obj_set_size(m_list, LV_PCT(100), LV_PCT(100));
-    lv_obj_set_flex_grow(m_list, 1);
-    lv_obj_set_style_bg_opa(m_list, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(m_list, 0, 0);
-    lv_obj_set_style_pad_all(m_list, 0, 0);
-    lv_obj_set_style_pad_row(m_list, 8, 0);
-    lv_obj_set_flex_flow(m_list, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_scrollbar_mode(m_list, LV_SCROLLBAR_MODE_AUTO);
-
-    // Timer de refresco reactivo en Core 1 (baja frecuencia).
-    m_pollTimer = lv_timer_create(pollTimerCb, 400, this);
-
-    refreshFromService(true);
-    return true;
 }
 
 void LanReconView::onDestroy() {
@@ -201,6 +310,7 @@ void LanReconView::onDestroy() {
         lv_timer_delete(m_pollTimer);
         m_pollTimer = nullptr;
     }
+    m_tabview = nullptr;
     m_lblNetInfo = nullptr;
     m_lblCount = nullptr;
     m_btnScan = nullptr;
@@ -209,7 +319,7 @@ void LanReconView::onDestroy() {
     m_bar = nullptr;
     m_lblPhase = nullptr;
     m_list = nullptr;
-    m_taCidr = nullptr;
+    m_taTarget = nullptr;
     m_taPing = nullptr;
     m_lblPingResult = nullptr;
     BaseView::onDestroy();
@@ -234,29 +344,29 @@ void LanReconView::scanBtnCb(lv_event_t* e) {
     if (svc.isScanning()) {
         svc.stopScan();
     } else {
-        // v2: si hay CIDR valido, barrido a red arbitraria (ruteada).
-        std::string cidr;
-        if (view->m_taCidr && lv_obj_is_valid(view->m_taCidr)) {
-            const char* txt = lv_textarea_get_text(view->m_taCidr);
+        // Si hay objetivo valido (IP sola = /32 o CIDR), escaneo dirigido.
+        std::string target;
+        if (view->m_taTarget && lv_obj_is_valid(view->m_taTarget)) {
+            const char* txt = lv_textarea_get_text(view->m_taTarget);
             if (txt) {
-                cidr = txt;
+                target = txt;
                 // trim simple
-                while (!cidr.empty() && (cidr.front() == ' ' || cidr.front() == '\t')) {
-                    cidr.erase(cidr.begin());
+                while (!target.empty() && (target.front() == ' ' || target.front() == '\t')) {
+                    target.erase(target.begin());
                 }
-                while (!cidr.empty() && (cidr.back() == ' ' || cidr.back() == '\t' ||
-                                         cidr.back() == '\r' || cidr.back() == '\n')) {
-                    cidr.pop_back();
+                while (!target.empty() && (target.back() == ' ' || target.back() == '\t' ||
+                                           target.back() == '\r' || target.back() == '\n')) {
+                    target.pop_back();
                 }
             }
         }
         bool ok = false;
-        if (cidr.empty()) {
+        if (target.empty()) {
             ok = svc.startScan();
         } else {
-            ok = svc.startScanCidr(cidr);
+            ok = svc.startScanCidr(target);
             if (!ok) {
-                UIManager::showToast("CIDR invalido (ej. 192.168.10.0/24)");
+                UIManager::showToast("Objetivo invalido (ej. 192.168.1.50 o 192.168.10.0/24)");
                 return;
             }
         }
@@ -314,6 +424,8 @@ void LanReconView::pingBtnCb(lv_event_t* e) {
     }
     if (view->m_lblPingResult && lv_obj_is_valid(view->m_lblPingResult)) {
         lv_label_set_text(view->m_lblPingResult, buf);
+        lv_obj_set_style_text_color(view->m_lblPingResult,
+                                    ok ? lv_color_hex(0x10B981) : lv_color_hex(0xEF4444), 0);
     }
     UIManager::showToast(buf);
 }
@@ -482,7 +594,7 @@ void LanReconView::refreshFromService(bool force) {
 
 void LanReconView::updateScanButton(bool scanning) {
     if (m_lblScan && lv_obj_is_valid(m_lblScan)) {
-        lv_label_set_text(m_lblScan, scanning ? "Detener" : "Iniciar Escaneo");
+        lv_label_set_text(m_lblScan, scanning ? "Detener" : "Escanear");
     }
     if (m_btnScan && lv_obj_is_valid(m_btnScan)) {
         lv_obj_set_style_bg_color(m_btnScan,
@@ -497,7 +609,7 @@ void LanReconView::rebuildHostList(const std::vector<cbdos::network::LanHostInfo
     if (hosts.empty()) {
         lv_obj_t* empty = lv_label_create(m_list);
         bool scanning = cbdos::network::LanScannerService::getInstance().isScanning();
-        lv_label_set_text(empty, scanning ? "Escaneando la red local..." : "Sin hosts. Pulsa Iniciar Escaneo.");
+        lv_label_set_text(empty, scanning ? "Escaneando la red..." : "Sin hosts. Pulsa Escanear.");
         lv_obj_set_style_text_color(empty, lv_color_hex(0x64748B), 0);
         lv_obj_set_style_text_font(empty, &lv_font_montserrat_12, 0);
         return;

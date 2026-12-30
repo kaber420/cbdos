@@ -175,10 +175,13 @@ public:
 bool parseIpv4Uint32(const std::string& ip, uint32_t& out);
 std::string formatIpv4Uint32(uint32_t addr);
 // "192.168.1.0/24" -> base/mascara. Acepta tambien "192.168.1.42/24"
-// (normaliza a red) y "192.168.1.0/255.255.255.0".
+// (normaliza a red), "192.168.1.0/255.255.255.0" y una IP sola sin '/'
+// como /32 (host unico).
 bool parseCidr(const std::string& cidr, uint32_t& outNet, uint32_t& outMask);
 // Construye lista de objetivos desde CIDR (excluye red/broadcast y
-// opcionalmente la IP local). Capada a maxHosts (def 1024).
+// opcionalmente la IP local). Una IP sola (/32) devuelve ese unico host
+// aunque coincida con excludeIp; /31 (RFC 3021) devuelve sus 2 direcciones.
+// Capada a maxHosts (def 1024).
 bool buildTargetsFromCidr(const std::string& cidr,
                           const std::string& excludeIp,
                           std::vector<std::string>& out,

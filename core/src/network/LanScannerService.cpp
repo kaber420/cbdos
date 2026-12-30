@@ -454,7 +454,7 @@ void LanScannerService::runScan() {
         if (parseCidr(cidrCopy, reqNet, reqMask) && parseIpv4(localIp, localAddr) &&
             parseIpv4(maskStr.empty() ? "255.255.255.0" : maskStr, localMask)) {
             const uint32_t localNet = localAddr & localMask;
-            isRouted = (reqNet != localNet);
+            isRouted = !((reqNet & localMask) == localNet && reqMask >= localMask);
         } else {
             isRouted = true;
         }
