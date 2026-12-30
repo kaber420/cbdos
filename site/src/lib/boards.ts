@@ -22,6 +22,15 @@ export const BOARDS: Board[] = [
     bspPath: 'bsp/esp32_p4_jc4880',
   },
   {
+    boardId: 'jc1060p470',
+    soc: 'esp32-p4',
+    name: 'Guition JC1060P470C',
+    short: 'JC1060 (P4 v3)',
+    flashSize: '16MB',
+    baud: 921600,
+    bspPath: 'bsp/esp32_p4_v3',
+  },
+  {
     boardId: 'jc3248w535',
     soc: 'esp32-s3',
     name: 'Guition JC3248W535',

@@ -629,7 +629,11 @@ void GalleryListView::renderPhotosGrid() {
             lv_obj_t* placeholder = lv_label_create(tile);
             lv_label_set_text(placeholder, LV_SYMBOL_IMAGE);
             lv_obj_set_style_text_color(placeholder, lv_color_hex(0x475569), 0);
+#if defined(LV_FONT_MONTSERRAT_20) && LV_FONT_MONTSERRAT_20
             lv_obj_set_style_text_font(placeholder, &lv_font_montserrat_20, 0);
+#else
+            lv_obj_set_style_text_font(placeholder, &lv_font_montserrat_24, 0);
+#endif
             lv_obj_center(placeholder);
             lv_obj_remove_flag(placeholder, LV_OBJ_FLAG_CLICKABLE);
 

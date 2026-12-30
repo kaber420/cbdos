@@ -59,7 +59,7 @@ extern "C" void app_main(void) {
     cbdos::system::log(cbdos::system::LogLevel::Info, TAG, "%s",
         cbdos::board_identity::bannerFor(
             *cbdos::board_identity::findBoard("jc4880p443")).c_str());
-    cbdos::system::log(cbdos::system::LogLevel::Info, TAG, "=== Iniciando CyBerDeck OS (CBDos v0.2.4-dev) ===");
+    cbdos::system::log(cbdos::system::LogLevel::Info, TAG, "=== Iniciando CyBerDeck OS (CBDos v%s) ===", cbdos::board_identity::version());
     cbdos::system::log(cbdos::system::LogLevel::Info, TAG, "Soporte Flasheador Coprocesador C6: %s", 
                        cbdos::flasher::isSupported() ? "HABILITADO" : "DESHABILITADO");
 
@@ -201,8 +201,8 @@ extern "C" void app_main(void) {
     }
 
     auto caps = cbdos::display::getCapabilities();
-    cbdos::system::log(cbdos::system::LogLevel::Info, TAG, "CyBerDeck OS v0.2.0 iniciado y operando a %d FPS en %dx%d!", 
-                       caps.targetFps, caps.width, caps.height);
+    cbdos::system::log(cbdos::system::LogLevel::Info, TAG, "CyBerDeck OS v%s iniciado y operando a %d FPS en %dx%d!", 
+                       cbdos::board_identity::version(), caps.targetFps, caps.width, caps.height);
 }
 
 

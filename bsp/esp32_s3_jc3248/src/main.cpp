@@ -107,7 +107,7 @@ void setup() {
         *cbdos::board_identity::findBoard("jc3248w535")).c_str());
     cbdos::cli::setBoardId("jc3248w535");
     cbdos::cli::init();
-    cbdos::system::log(cbdos::system::LogLevel::Info, TAG, "=== Iniciando CyBerDeck OS (CBDos v0.2.4-dev) [Target: ESP32-S3] ===");
+    cbdos::system::log(cbdos::system::LogLevel::Info, TAG, "=== Iniciando CyBerDeck OS (CBDos v%s) [Target: ESP32-S3] ===", cbdos::board_identity::version());
     
     // Inyectar el backend de persistencia NVS, Almacenamiento, Audio, UART, GPIO, Radio, Red, Sockets, Transporte de Malla, Cliente HTTP y USB HID
     cbdos::bsp::initPersistenceBackend();
@@ -248,7 +248,7 @@ void setup() {
         return;
     }
 
-    cbdos::system::log(cbdos::system::LogLevel::Info, TAG, "CyBerDeck OS v0.2.0 iniciado en ESP32-S3 a %d FPS!", caps.targetFps);
+    cbdos::system::log(cbdos::system::LogLevel::Info, TAG, "CyBerDeck OS v%s iniciado en ESP32-S3 a %d FPS!", cbdos::board_identity::version(), caps.targetFps);
 }
 
 extern void cbdos_hid_s3_poll();

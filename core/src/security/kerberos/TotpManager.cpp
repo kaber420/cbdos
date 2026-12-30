@@ -4,6 +4,13 @@
 #include <cstring>
 #include <cctype>
 
+#ifdef ARDUINO
+#include <Preferences.h>
+#else
+#include <nvs_flash.h>
+#include <nvs.h>
+#endif
+
 namespace cbdos {
 namespace security {
 
@@ -20,7 +27,6 @@ struct TotpRecord {
 };
 
 #ifdef ARDUINO
-#include <Preferences.h>
 
 int raw_slot_count() {
     Preferences p;
@@ -66,8 +72,6 @@ void raw_wipe_all() {
 }
 
 #else
-#include <nvs_flash.h>
-#include <nvs.h>
 
 int raw_slot_count() {
     nvs_handle_t h;

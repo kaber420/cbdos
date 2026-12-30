@@ -20,7 +20,7 @@ namespace cbdos {
 namespace board_identity {
 
 // Versión única del firmware. Actualizar en cada release.
-inline const char* version() { return "0.2.4-dev"; }
+inline const char* version() { return "0.2.7"; }
 
 // Comandos / prefijos del protocolo v1.
 inline const char* kBannerPrefix = "CBDOS:BOARD=";
@@ -35,9 +35,10 @@ struct BoardInfo {
 // Catálogo v1. Añadir una entrada por tablilla futura (sin romper nada).
 inline const BoardInfo kBoards[] = {
     {"jc4880p443", "esp32-p4", "Guition JC4880P443C"},
+    {"jc1060p470", "esp32-p4", "Guition JC1060P470C"},
     {"jc3248w535", "esp32-s3", "Guition JC3248W535"},
 };
-inline constexpr int kBoardCount = 2;
+inline constexpr int kBoardCount = 3;
 
 inline const BoardInfo* findBoard(const char* boardId) {
     if (!boardId) return nullptr;
@@ -51,7 +52,7 @@ inline const BoardInfo* findBoard(const char* boardId) {
     return nullptr;
 }
 
-// "CBDOS:BOARD=jc4880p443 SOC=esp32-p4 VER=0.2.4-dev"
+// "CBDOS:BOARD=jc4880p443 SOC=esp32-p4 VER=0.2.7"
 inline std::string bannerFor(const BoardInfo& b) {
     std::string s(kBannerPrefix);
     s += b.boardId;

@@ -57,9 +57,10 @@ extern "C" void app_main(void) {
     // Formato estable: CBDOS:BOARD=<board_id> SOC=<soc> VER=<version>
     // + responder "CBDOS:VERSION?" si algún día se cablea el RX CDC al CLI.
     cbdos::system::log(cbdos::system::LogLevel::Info, TAG,
-                       "CBDOS:BOARD=%s SOC=%s SILICON=%s VER=0.2.6-dev",
-                       cbdos::board::BOARD_NAME, cbdos::board::SOC_TYPE, cbdos::board::SILICON_REV);
-    cbdos::system::log(cbdos::system::LogLevel::Info, TAG, "=== Iniciando CyBerDeck OS (CBDos v0.2.6-dev) ===");
+                       "CBDOS:BOARD=%s SOC=%s SILICON=%s VER=%s",
+                       cbdos::board::BOARD_NAME, cbdos::board::SOC_TYPE, cbdos::board::SILICON_REV,
+                       cbdos::board_identity::version());
+    cbdos::system::log(cbdos::system::LogLevel::Info, TAG, "=== Iniciando CyBerDeck OS (CBDos v%s) ===", cbdos::board_identity::version());
     cbdos::system::log(cbdos::system::LogLevel::Info, TAG, "Soporte Flasheador Coprocesador C6: %s", 
                        cbdos::flasher::isSupported() ? "HABILITADO" : "DESHABILITADO");
 
@@ -217,8 +218,8 @@ extern "C" void app_main(void) {
     }
 
     auto caps = cbdos::display::getCapabilities();
-    cbdos::system::log(cbdos::system::LogLevel::Info, TAG, "CyBerDeck OS v0.2.0 iniciado y operando a %d FPS en %dx%d!", 
-                       caps.targetFps, caps.width, caps.height);
+    cbdos::system::log(cbdos::system::LogLevel::Info, TAG, "CyBerDeck OS v%s iniciado y operando a %d FPS en %dx%d!", 
+                       cbdos::board_identity::version(), caps.targetFps, caps.width, caps.height);
 }
 
 
