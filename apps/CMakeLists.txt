@@ -31,6 +31,16 @@ set(APPS_SRCS
     "main/utilities/StopwatchApp.cpp"
     "main/utilities/PomodoroApp.cpp"
     "main/utilities/TodoApp.cpp"
+    "main/browser/TlvBrowserView.cpp"
+    "main/hid/HidView.cpp"
+    "main/deck/DeckView.cpp"
+    "main/meshcore/MeshCoreView.cpp"
+    "main/meshcore/MeshCoreView_Channels.cpp"
+    "main/meshcore/MeshCoreView_Radio.cpp"
+    "main/meshcore/MeshCoreView_Contacts.cpp"
+    "main/meshcore/MeshCoreView_Map.cpp"
+    "main/meshcore/MeshCoreView_Winks.cpp"
+    "main/kerberos/KerberosView.cpp"
 )
 
 if(CONFIG_CBDOS_PRODUCT_TABLEHUB)
@@ -43,6 +53,34 @@ endif()
 if(NOT CONFIG_CBDOS_PRODUCT_TABLEHUB)
     list(APPEND APPS_SRCS
         "system/cartridge/CartridgeView.cpp"
+        "main/flasher/FlasherView.cpp"
+        "main/lan_recon/LanReconView.cpp"
+        "main/rest_prober/RestProberView.cpp"
+        "main/rest_prober/RestProberView_ControlBar.cpp"
+        "main/rest_prober/RestProberView_Headers.cpp"
+        "main/rest_prober/RestProberView_Body.cpp"
+        "main/rest_prober/RestProberView_Response.cpp"
+        "main/rest_prober/RestProberView_Collections.cpp"
+        "main/rest_prober/RestProberView_Modals.cpp"
+        "main/omniwisp/OmniwispView.cpp"
+        "main/omniwisp/OmniwispMainView.cpp"
+        "main/omniwisp/OmniwispDiscoveryView.cpp"
+        "main/omniwisp/OmniwispSettingsView.cpp"
+        "main/omniwisp/OmniwispSectorDetailView.cpp"
+        "main/omniwisp/OmniwispCpeDetailView.cpp"
+        "main/omniwisp/OmniwispAddGroupModal.cpp"
+        "main/omniwisp/OmniwispAddApModal.cpp"
+        "main/terminal/TerminalView.cpp"
+        "main/wifi_shield/WifiShieldView.cpp"
+        "main/ble_shield/BleShieldView.cpp"
+        "main/wifi_strike/WifiStrikeView.cpp"
+        "main/ble_strike/BleStrikeView.cpp"
+    )
+endif()
+
+if(CONFIG_CBDOS_FEATURE_SDR)
+    list(APPEND APPS_SRCS
+        "main/sdr/SdrView.cpp"
     )
 endif()
 

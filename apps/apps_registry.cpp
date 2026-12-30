@@ -13,6 +13,21 @@
 #include "main/recorder/app.hpp"
 #include "main/utilities/app.hpp"
 #include "main/tablehub/app.hpp"
+#include "main/browser/app.hpp"
+#include "main/flasher/app.hpp"
+#include "main/terminal/app.hpp"
+#include "main/hid/app.hpp"
+#include "main/deck/app.hpp"
+#include "main/meshcore/app.hpp"
+#include "main/lan_recon/app.hpp"
+#include "main/rest_prober/app.hpp"
+#include "main/omniwisp/app.hpp"
+#include "main/sdr/app.hpp"
+#include "main/kerberos/app.hpp"
+#include "main/wifi_shield/app.hpp"
+#include "main/ble_shield/app.hpp"
+#include "main/wifi_strike/app.hpp"
+#include "main/ble_strike/app.hpp"
 
 namespace cbdos {
 namespace apps {
@@ -32,6 +47,21 @@ void registerAllApps(cbdos::ui::AppRegistry& registry) {
     recorder::registerApp(registry);
     utilities::registerApp(registry);
     tablehub::registerApp(registry);
+    browser::registerApp(registry);
+    flasher::registerApp(registry);
+    terminal::registerApp(registry);
+    hid::registerApp(registry);
+    deck::registerApp(registry);
+    meshcore::registerApp(registry);
+    lan_recon::registerApp(registry);
+    rest_prober::registerApp(registry);
+    omniwisp::registerApp(registry);
+    sdr::registerApp(registry);
+    kerberos::registerApp(registry);
+    wifi_shield::registerApp(registry);
+    ble_shield::registerApp(registry);
+    wifi_strike::registerApp(registry);
+    ble_strike::registerApp(registry);
 }
 
 } // namespace apps
