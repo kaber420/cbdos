@@ -3,6 +3,7 @@
 #include "views/BaseView.hpp"
 #include "../../security/kerberos/KerberosManager.hpp"
 #include <lvgl.h>
+#include <vector>
 
 namespace cbdos {
 namespace ui {
@@ -22,29 +23,32 @@ public:
 private:
     void buildMainLayout(lv_obj_t* parent);
     void buildStatusCard(lv_obj_t* parent);
-    void buildPromptCard(lv_obj_t* parent);
+    void buildAccountsCard(lv_obj_t* parent);
+    void rebuildAccountsList();
     void updateUIState();
+    void resetWipeConfirm();
 
-    static void approveButtonClickedCb(lv_event_t* e);
-    static void denyButtonClickedCb(lv_event_t* e);
+    static void openUsbModalCb(lv_event_t* e);
+    static void wipeBtnCb(lv_event_t* e);
+    static void deleteAccountCb(lv_event_t* e);
 
-    // Contenedores visuales
     lv_obj_t* m_statusCard = nullptr;
     lv_obj_t* m_lblUsbBadge = nullptr;
     lv_obj_t* m_lblUsbStatus = nullptr;
-    lv_obj_t* m_lblDetails = nullptr;
     lv_obj_t* m_lblCounter = nullptr;
+    lv_obj_t* m_btnMode = nullptr;
 
-    // Tarjeta / Modal de Solicitud de Acceso WebAuthn
-    lv_obj_t* m_promptCard = nullptr;
-    lv_obj_t* m_lblPromptTitle = nullptr;
-    lv_obj_t* m_lblRpId = nullptr;
-    lv_obj_t* m_lblOpType = nullptr;
-    lv_obj_t* m_btnApprove = nullptr;
-    lv_obj_t* m_btnDeny = nullptr;
+    lv_obj_t* m_accountsCard = nullptr;
+    lv_obj_t* m_accountsList = nullptr;
+    lv_obj_t* m_btnWipe = nullptr;
+    lv_obj_t* m_lblWipe = nullptr;
 
-    bool m_lastPendingState = false;
-    uint32_t m_lastPktCount = 0;
+    std::vector<security::KerberosManager::AccountInfo> m_cachedAccounts;
+    uint32_t m_lastPktCount = UINT32_MAX;
+    uint32_t m_lastCtr = UINT32_MAX;
+    uint32_t m_lastAccountsRev = 0;
+    bool m_confirmWipe = false;
+    uint32_t m_confirmWipeMs = 0;
 };
 
 } // namespace ui

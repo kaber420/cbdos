@@ -5,6 +5,8 @@
 #include <Arduino.h>
 #include <Preferences.h>
 #else
+#include <nvs_flash.h>
+#include <nvs.h>
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -58,7 +60,22 @@ void KerberosManager::init() {
     m_counter = prefs.getUInt("ctr", 0);
     prefs.end();
 #else
-    if (cy && cy->rand) {
+    nvs_handle_t nh;
+    if (nvs_open("kerberos", NVS_READWRITE, &nh) == ESP_OK) {
+        size_t len = 32;
+        if (nvs_get_blob(nh, "devkey", m_devKey, &len) != ESP_OK || len != 32) {
+            if (cy && cy->rand) {
+                cy->rand(m_devKey, sizeof(m_devKey), nullptr);
+            }
+            nvs_set_blob(nh, "devkey", m_devKey, 32);
+            nvs_commit(nh);
+        }
+        uint32_t ctr = 0;
+        if (nvs_get_u32(nh, "ctr", &ctr) == ESP_OK) {
+            m_counter = ctr;
+        }
+        nvs_close(nh);
+    } else if (cy && cy->rand) {
         cy->rand(m_devKey, sizeof(m_devKey), nullptr);
     }
 #endif
@@ -82,6 +99,7 @@ void KerberosManager::init() {
     m_ctap2Cfg.att_priv = KERB_ATT_PRIV;
     m_ctap2Cfg.user_present = userPresentThunk;
     m_ctap2Cfg.ui = this;
+    m_ctap2Cfg.on_request_info = onRequestInfoThunk;
     m_ctap2Cfg.counter = &m_counter;
     m_ctap2Cfg.store = cred_store_nvs(); // Resident credentials en NVS
     
@@ -115,13 +133,86 @@ void KerberosManager::setPresenceRequestCallback(PresenceRequestCallback cb) {
     m_presenceCb = cb;
 }
 
+void KerberosManager::persistCounter() {
+#ifdef ARDUINO
+    Preferences prefs;
+    if (prefs.begin("kerberos", false)) {
+        prefs.putUInt("ctr", m_counter);
+        prefs.end();
+    }
+#else
+    nvs_handle_t nh;
+    if (nvs_open("kerberos", NVS_READWRITE, &nh) == ESP_OK) {
+        nvs_set_u32(nh, "ctr", m_counter);
+        nvs_commit(nh);
+        nvs_close(nh);
+    }
+#endif
+}
+
 void KerberosManager::handleIncomingUsbReport(const uint8_t pkt[64]) {
     if (!m_initialized) init();
     m_packetsReceived++;
     if (pkt && (pkt[4] & 0x80)) {
         m_lastCommand = pkt[4] & ~0x80;
     }
+    uint32_t prevCtr = m_counter;
     m_currentCid = ctaphid_dispatch(&m_ctaphidCtx, pkt);
+    if (m_counter != prevCtr) {
+        persistCounter();
+        m_accountsRevision = m_accountsRevision + 1;
+    } else if (m_lastCommand == 0x10 || m_lastCommand == 0x03) {
+        // CTAPHID_CBOR / CTAPHID_MSG pueden haber creado o borrado credenciales
+        m_accountsRevision = m_accountsRevision + 1;
+    }
+}
+
+std::vector<KerberosManager::AccountInfo> KerberosManager::listAccounts() const {
+    std::vector<AccountInfo> result;
+    cred_store* store = cred_store_nvs();
+    if (!store || !store->count || !store->get_at) return result;
+    int total = store->count(store);
+    if (total <= 0) return result;
+    result.reserve((size_t)total);
+    for (int i = 0; i < total; i++) {
+        cred_record r;
+        if (store->get_at(store, i, &r) != 0) break;
+        AccountInfo info;
+        memcpy(info.id, r.id, r.idLen);
+        info.idLen = r.idLen;
+        info.isResident = (r.isResident != 0);
+        info.rpId = r.rpId;
+        info.userName = r.name;
+        info.signCount = r.signCount;
+        result.push_back(info);
+    }
+    return result;
+}
+
+size_t KerberosManager::getAccountCount() const {
+    cred_store* store = cred_store_nvs();
+    if (!store || !store->count) return 0;
+    int c = store->count(store);
+    return c > 0 ? (size_t)c : 0;
+}
+
+bool KerberosManager::deleteAccount(const uint8_t* id, uint8_t idLen) {
+    if (!id || idLen == 0) return false;
+    cred_store* store = cred_store_nvs();
+    if (!store || !store->remove_by_id) return false;
+    if (store->remove_by_id(store, id, idLen) == 0) {
+        m_accountsRevision = m_accountsRevision + 1;
+        return true;
+    }
+    return false;
+}
+
+void KerberosManager::wipeAllAccounts() {
+    cred_store* store = cred_store_nvs();
+    if (store && store->wipe) {
+        store->wipe(store);
+        m_accountsRevision = m_accountsRevision + 1;
+    }
 }
 
 void KerberosManager::approvePresence() {
@@ -148,7 +239,8 @@ uint16_t KerberosManager::u2fThunk(const uint8_t* req, uint16_t rl, uint8_t* res
     if (cfg && cfg->ui) {
         auto* self = static_cast<KerberosManager*>(cfg->ui);
         self->m_isRegistration = (req && rl > 1 && req[1] == 0x01); // U2F_REGISTER
-        self->m_pendingRpId = "U2F Security Key";
+        self->m_pendingRpId = "Llave U2F";
+        self->m_pendingUserName.clear();
     }
     return u2f_handle(cfg, req, rl, resp, cap);
 }
@@ -157,13 +249,16 @@ uint16_t KerberosManager::ctap2Thunk(const uint8_t* req, uint16_t rl, uint8_t* r
     auto* cfg = static_cast<ctap2_cfg_t*>(ctx);
     if (cfg) {
         cfg->now_ms = millis();
-        if (cfg->ui) {
-            auto* self = static_cast<KerberosManager*>(cfg->ui);
-            self->m_isRegistration = (req && rl > 0 && req[0] == 0x01); // CTAP2_MAKE_CRED
-            self->m_pendingRpId = "FIDO2 / WebAuthn";
-        }
     }
     return ctap2_handle(cfg, req, rl, resp, cap);
+}
+
+void KerberosManager::onRequestInfoThunk(const char* rpId, const char* userName, bool isReg, void* ctx) {
+    auto* self = static_cast<KerberosManager*>(ctx);
+    if (!self) return;
+    self->m_pendingRpId = rpId ? rpId : "";
+    self->m_pendingUserName = userName ? userName : "";
+    self->m_isRegistration = isReg;
 }
 
 bool KerberosManager::userPresentThunk(void* ctx) {
@@ -182,14 +277,16 @@ bool KerberosManager::userPresentThunk(void* ctx) {
     uint32_t startMs = millis();
     uint32_t lastKeepalive = 0;
     while (self->m_pendingPresence) {
-        // 1. Detección directa por hardware táctil (idéntico al input_poll de Poseidon)
+#ifdef ARDUINO
+        // 1. Detección directa por hardware táctil (solo single-thread Arduino/S3)
         cbdos::input::TouchPoint tp;
         if (cbdos::input::getTouch(tp) && tp.isPressed) {
             self->m_pendingPresence = false;
             return true;
         }
+#endif
 
-        // 2. Detección por botón en UI
+        // 2. Detección por botón en UI (thread-safe vía flags volatile)
         if (self->m_presenceApproved) {
             self->m_pendingPresence = false;
             return true;
@@ -212,9 +309,11 @@ bool KerberosManager::userPresentThunk(void* ctx) {
             lastKeepalive = millis();
         }
 
-        // Bombeo del motor gráfico y táctil
+#ifdef ARDUINO
+        // Bombeo del motor gráfico y táctil (en ESP-IDF lo gestiona LVGL_Port con mutex)
         lv_timer_handler();
         cbdos::ui::update();
+#endif
         delay(10);
     }
 

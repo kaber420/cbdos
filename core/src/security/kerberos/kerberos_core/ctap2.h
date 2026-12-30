@@ -54,6 +54,7 @@ typedef struct {
     const uint8_t *att_priv;       // 32-byte attestation key (unused by self attestation)
     bool         (*user_present)(void *ui);
     void          *ui;
+    void         (*on_request_info)(const char *rp_id, const char *user_name, bool is_reg, void *ui);
     uint32_t      *counter;        // global signature counter (shared with U2F); persisted by caller
     struct cred_store *store;      // resident credentials; may be null
     struct pin_store  *pin;        // persistent PIN store; null = no clientPin support

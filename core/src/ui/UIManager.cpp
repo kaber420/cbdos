@@ -1,4 +1,5 @@
 #include "UIManager.hpp"
+#include "modals/KerberosPromptModal.hpp"
 #include "AppRegistry.hpp"
 #include "ShellLayoutManager.hpp"
 #include "views/AppDrawerView.hpp"
@@ -202,6 +203,9 @@ void UIManager::update() {
 
     // Actualizar barra de estado
     m_headerBar.update();
+
+    // Modal global de aprobacion FIDO2 / WebAuthn (si hay solicitud pendiente)
+    KerberosPromptModal::update();
 
     // Actualizar vista activa
     auto currentView = getCurrentView();

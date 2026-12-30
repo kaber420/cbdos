@@ -85,6 +85,7 @@ set(CORE_SRCS
     "src/ui/modals/AboutModal.cpp"
     "src/ui/modals/LanguageModal.cpp"
     "src/ui/modals/UsbModal.cpp"
+    "src/ui/modals/KerberosPromptModal.cpp"
     "src/ui/modals/C6FlasherModal.cpp"
     "src/ui/modals/StaffPinModal.cpp"
     "src/ui/modals/LockPinModal.cpp"

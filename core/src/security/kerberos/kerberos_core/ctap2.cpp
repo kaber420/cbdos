@@ -81,10 +81,14 @@ static bool opt_true(CborValue *map, int optionsKey, const char *name) {
     bool b = false; cbor_value_get_boolean(&v, &b); return b;
 }
 
-// Find a resident record for this rp whose id matches. Returns 0 on hit.
+// Find a record (active or revoked) by id. Falls back to find_by_rp for legacy stores.
 static int store_find_by_id(const ctap2_cfg_t *cfg, const uint8_t rp[32],
                             const uint8_t *id, size_t idl, cred_record *out) {
-    if (idl != 32 || !cfg->store) return -1;
+    if (!cfg->store || idl > 64) return -1;
+    if (cfg->store->find_any_by_id) {
+        return cfg->store->find_any_by_id(cfg->store, id, (uint8_t)idl, out);
+    }
+    if (idl != 32) return -1;
     int total = 0;
     for (int i = 0; ; i++) {
         cred_record r;
@@ -189,29 +193,48 @@ static uint16_t make_cred(const ctap2_cfg_t *cfg, const uint8_t *req, uint16_t l
         }
     }
 
+    char uname[48] = {0};
+    size_t unamel = sizeof uname;
+    if (submap_text(&user, "name", uname, &unamel) != 0 || uname[0] == '\0') {
+        unamel = sizeof uname;
+        submap_text(&user, "displayName", uname, &unamel);
+    }
+    if (cfg->on_request_info) {
+        cfg->on_request_info(rpid, uname, true, cfg->ui);
+    }
+
     if (!cfg->user_present(cfg->ui)) return err(out, CTAP2_ERR_OPERATION_DENIED);
 
     uint8_t priv[32], pub[65];
     if (cfg->cy->p256_keygen(priv, pub, cfg->cy->ctx)) return err(out, CTAP1_ERR_OTHER);
     uint8_t credId[64]; size_t credIdLen = 0;
-    if (rk && cfg->store) {
-        // Resident: random 32-byte credential id; the wrapped key lives in a record.
+    uint8_t wrapped[KW_HANDLE_LEN];
+    if (rk) {
+        // Resident: random 32-byte credential id; the wrapped key lives in the store record.
         if (cfg->cy->rand(credId, 32, cfg->cy->ctx)) return err(out, CTAP1_ERR_OTHER);
         credIdLen = 32;
-        cred_record rec; memset(&rec, 0, sizeof rec);
-        memcpy(rec.id, credId, 32);
-        memcpy(rec.rpIdHash, rpIdHash, 32);
-        size_t uidl = sizeof rec.userId;
-        if (submap_bytes(&user, "id", rec.userId, &uidl) == 0) rec.userIdLen = (uint8_t)uidl;
-        size_t nl = sizeof rec.name;
-        submap_text(&user, "name", rec.name, &nl);   // optional
         size_t wl = 0;
-        if (kw_wrap(cfg->cy, cfg->devkey, priv, rpIdHash, rec.wrappedKey, &wl)) return err(out, CTAP1_ERR_OTHER);
-        rec.signCount = 0;
-        if (cfg->store->add(cfg->store, &rec)) return err(out, CTAP2_ERR_KEY_STORE_FULL);
+        if (kw_wrap(cfg->cy, cfg->devkey, priv, rpIdHash, wrapped, &wl)) return err(out, CTAP1_ERR_OTHER);
     } else {
         // Non-resident: credential id IS the wrapped private key (bound to rpIdHash).
         if (kw_wrap(cfg->cy, cfg->devkey, priv, rpIdHash, credId, &credIdLen)) return err(out, CTAP1_ERR_OTHER);
+        memcpy(wrapped, credId, KW_HANDLE_LEN);
+    }
+    if (cfg->store) {
+        cred_record rec; memset(&rec, 0, sizeof rec);
+        memcpy(rec.id, credId, credIdLen);
+        rec.idLen = (uint8_t)credIdLen;
+        rec.isResident = rk ? 1 : 0;
+        rec.revoked = 0;
+        memcpy(rec.rpIdHash, rpIdHash, 32);
+        size_t uidl = sizeof rec.userId;
+        if (submap_bytes(&user, "id", rec.userId, &uidl) == 0) rec.userIdLen = (uint8_t)uidl;
+        strncpy(rec.rpId, rpid, sizeof(rec.rpId) - 1);
+        strncpy(rec.name, uname, sizeof(rec.name) - 1);
+        memcpy(rec.wrappedKey, wrapped, KW_HANDLE_LEN);
+        rec.signCount = 0;
+        int addRc = cfg->store->add(cfg->store, &rec);
+        if (rk && addRc != 0) return err(out, CTAP2_ERR_KEY_STORE_FULL);
     }
 
     uint8_t cose[128]; size_t coseLen = cose_es256_from_pubkey(pub, cose, sizeof cose);
@@ -286,13 +309,18 @@ static uint16_t get_assert(const ctap2_cfg_t *cfg, const uint8_t *req, uint16_t 
                     cbor_value_is_byte_string(&idv)) {
                     uint8_t cid[128]; size_t cl = sizeof cid;
                     if (cbor_value_copy_byte_string(&idv, cid, &cl, nullptr) == CborNoError) {
-                        if (kw_unwrap(cfg->cy, cfg->devkey, cid, cl, rpIdHash, priv) == 0) {
-                            memcpy(credId, cid, cl); credIdLen = cl; found = true; break;
-                        }
-                        if (store_find_by_id(cfg, rpIdHash, cid, cl, &found_rec) == 0 &&
-                            kw_unwrap(cfg->cy, cfg->devkey, found_rec.wrappedKey, KW_HANDLE_LEN,
-                                      rpIdHash, priv) == 0) {
-                            memcpy(credId, cid, cl); credIdLen = cl; found = true; from_store = true; break;
+                        if (cfg->store && cl <= 64 && store_find_by_id(cfg, rpIdHash, cid, cl, &found_rec) == 0) {
+                            if (found_rec.revoked) {
+                                cbor_value_advance(&it);
+                                continue;
+                            }
+                            const uint8_t *wk = found_rec.isResident ? found_rec.wrappedKey : cid;
+                            size_t wkl = found_rec.isResident ? KW_HANDLE_LEN : cl;
+                            if (kw_unwrap(cfg->cy, cfg->devkey, wk, wkl, rpIdHash, priv) == 0) {
+                                memcpy(credId, cid, cl); credIdLen = cl; found = true; from_store = true; break;
+                            }
+                        } else if (kw_unwrap(cfg->cy, cfg->devkey, cid, cl, rpIdHash, priv) == 0) {
+                            memcpy(credId, cid, cl); credIdLen = cl; found = true; from_store = false; break;
                         }
                     }
                 }
@@ -309,13 +337,19 @@ static uint16_t get_assert(const ctap2_cfg_t *cfg, const uint8_t *req, uint16_t 
     }
     if (!found) return err(out, CTAP2_ERR_NO_CREDENTIALS);
 
+    const char *uname = (from_store && found_rec.name[0]) ? found_rec.name : "";
+    if (cfg->on_request_info) {
+        cfg->on_request_info(rpid, uname, false, cfg->ui);
+    }
+
     if (!cfg->user_present(cfg->ui)) return err(out, CTAP2_ERR_OPERATION_DENIED);
+    uint32_t globalCtr = cfg->counter ? ++(*cfg->counter) : 1;
     uint32_t ctr;
     if (from_store) {
         ctr = found_rec.signCount + 1;
-        if (cfg->store) cfg->store->update_counter(cfg->store, credId, ctr);
+        if (cfg->store) cfg->store->update_counter(cfg->store, credId, (uint8_t)credIdLen, ctr);
     } else {
-        ctr = cfg->counter ? ++(*cfg->counter) : 1;
+        ctr = globalCtr;
     }
 
     uint8_t authData[37];
@@ -325,9 +359,11 @@ static uint16_t get_assert(const ctap2_cfg_t *cfg, const uint8_t *req, uint16_t 
     if (cfg->cy->p256_sign(priv, tosign, adLen + 32, sig, &sigLen, cfg->cy->ctx))
         return err(out, CTAP1_ERR_OTHER);
 
+    bool includeUser = (allowCount == 0 && from_store && found_rec.userIdLen > 0);
+
     out[0] = CTAP2_OK;
     cbor_writer w; cw_init(&w, out + 1, cap - 1);
-    cw_map(&w, 3);                                    // 1: credential, 2: authData, 3: signature
+    cw_map(&w, includeUser ? 4 : 3);                  // 1: credential, 2: authData, 3: signature[, 4: user]
     cw_key(&w, 1);
     CborEncoder cred; cbor_encoder_create_map(cw_enc(&w), &cred, 2);
     cbor_encode_text_stringz(&cred, "id");   cbor_encode_byte_string(&cred, credId, credIdLen);
@@ -335,6 +371,16 @@ static uint16_t get_assert(const ctap2_cfg_t *cfg, const uint8_t *req, uint16_t 
     cbor_encoder_close_container(cw_enc(&w), &cred);
     cw_key(&w, 2); cw_bytes(&w, authData, adLen);
     cw_key(&w, 3); cw_bytes(&w, sig, sigLen);
+    if (includeUser) {
+        cw_key(&w, 4);
+        size_t umCount = found_rec.name[0] ? 2 : 1;
+        CborEncoder um; cbor_encoder_create_map(cw_enc(&w), &um, umCount);
+        cbor_encode_text_stringz(&um, "id"); cbor_encode_byte_string(&um, found_rec.userId, found_rec.userIdLen);
+        if (found_rec.name[0]) {
+            cbor_encode_text_stringz(&um, "name"); cbor_encode_text_stringz(&um, found_rec.name);
+        }
+        cbor_encoder_close_container(cw_enc(&w), &um);
+    }
     size_t n = cw_finish(&w);
     return (uint16_t)(1 + n);
 }
