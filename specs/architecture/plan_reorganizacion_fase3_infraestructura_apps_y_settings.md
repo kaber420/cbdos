@@ -3,7 +3,7 @@
 **Parte de:** [plan_maestro_reorganizacion_os_cbdos.md](./plan_maestro_reorganizacion_os_cbdos.md)  
 **Fecha:** 2026-12-29  
 **Riesgo:** Medio-Alto (contrato de `AppRegistry`, nuevo componente `apps/` y cero `#include` desde `core/` hacia `apps/`)  
-**Estado:** Pendiente de aprobación (ejecutar tras cerrar Fase 2)
+**Estado:** Completada (validado en ESP32-P4 v3 jc1060p470 con flasheo, ESP32-P4 jc4880 y ESP32-S3 jc3248)
 
 ---
 

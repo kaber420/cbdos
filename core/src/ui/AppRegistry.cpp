@@ -6,36 +6,30 @@
 #include "modals/LockPinModal.hpp"
 
 // Vistas del sistema
-#include "views/ConfigView.hpp"
-#include "views/LuaRunnerView.hpp"
 #include "views/editor/TextEditorView.hpp"
 #include "views/files/FileManagerView.hpp"
 #include "views/HidView.hpp"
 #include "views/DeckView.hpp"
 #include "views/UtilitiesView.hpp"
 #include "views/TlvBrowserView.hpp"
-#include "views/LuappView.hpp"
 #include "views/MeshCoreView.hpp"
-#include "views/LandscapeTestView.hpp"
-#if defined(CONFIG_CBDOS_ENABLE_KVM)
-#include "../kvm/KvmClientView.hpp"
-#endif
 #include "../apps/kerberos/KerberosView.hpp"
 #include "LuappManager.hpp"
+
+#if defined(CONFIG_CBDOS_PRODUCT_TABLEHUB) || CBDOS_DEFAULT_VIEW == CBDOS_VIEW_TABLEHUB_KDS || CBDOS_DEFAULT_VIEW == CBDOS_VIEW_TABLEHUB_TABLETOP
+#include "views/tablehub/TableHubKdsView.hpp"
+#include "views/tablehub/TableHubTabletopView.hpp"
+#endif
 
 #if CBDOS_FEATURE_MULTIMEDIA
 #include "views/music/MusicPlayerView.hpp"
 #include "views/AudioRecorderView.hpp"
 #include "views/GalleryListView.hpp"
 #include "views/RadioView.hpp"
-#include "views/LottieTestView.hpp"
 #endif
 
 #if CBDOS_FEATURE_FLASHER
 #include "views/FlasherView.hpp"
-#endif
-#if CBDOS_FEATURE_CARTRIDGE
-#include "views/CartridgeView.hpp"
 #endif
 #if CBDOS_FEATURE_TERMINAL
 #include "views/TerminalView.hpp"
@@ -65,6 +59,7 @@
 #endif
 
 #include <algorithm>
+#include <cctype>
 
 namespace cbdos {
 namespace ui {
@@ -127,30 +122,6 @@ void AppRegistry::initSystemApps() {
         []() { UIManager::getInstance().pushView(std::make_shared<UtilitiesView>()); }
     });
 
-#if CBDOS_FEATURE_CARTRIDGE
-    // 5. Motor de Cartuchos
-    registerApp({
-        "cartridge",
-        tr(StrId::STR_APP_CARTRIDGE),
-        AppOrigin::SYSTEM_NATIVE,
-        { IconType::SYSTEM_BUILTIN, "cartridge", LV_SYMBOL_PLAY },
-        0x4CC9F0,
-        true,
-        []() { UIManager::getInstance().pushView(std::make_shared<CartridgeView>()); }
-    });
-#endif
-
-    // 6. Lua Runner
-    registerApp({
-        "lua",
-        tr(StrId::STR_APP_LUA),
-        AppOrigin::SYSTEM_NATIVE,
-        { IconType::SYSTEM_BUILTIN, "lua", LV_SYMBOL_EDIT },
-        0x4361EE,
-        true,
-        []() { UIManager::getInstance().pushView(std::make_shared<LuaRunnerView>()); }
-    });
-
     // 7. Editor de Texto
     registerApp({
         "editor",
@@ -159,7 +130,8 @@ void AppRegistry::initSystemApps() {
         { IconType::SYSTEM_BUILTIN, "editor", LV_SYMBOL_EDIT },
         0x3B82F6,
         true,
-        []() { UIManager::getInstance().pushView(std::make_shared<TextEditorView>()); }
+        []() { UIManager::getInstance().pushView(std::make_shared<TextEditorView>()); },
+        [](const std::string& path) { UIManager::getInstance().pushView(std::make_shared<TextEditorView>(path)); }
     });
 
 #if CBDOS_FEATURE_MULTIMEDIA
@@ -319,19 +291,6 @@ void AppRegistry::initSystemApps() {
         []() { UIManager::getInstance().pushView(std::make_shared<KerberosView>()); }
     });
 
-#if CBDOS_FEATURE_MULTIMEDIA
-    // 17. Animaciones Lottie
-    registerApp({
-        "lottie",
-        tr(StrId::STR_APP_LOTTIE),
-        AppOrigin::SYSTEM_NATIVE,
-        { IconType::LVGL_SYMBOL, "", LV_SYMBOL_IMAGE },
-        0x06D6A0,
-        true,
-        []() { UIManager::getInstance().pushView(std::make_shared<LottieTestView>()); }
-    });
-#endif
-
 #if CBDOS_FEATURE_WIFI_SHIELD
     // 18. Wi-Fi Shield
     registerApp({
@@ -384,57 +343,83 @@ void AppRegistry::initSystemApps() {
     });
 #endif
 
-    // 18. Configuración del Sistema
+#if defined(CONFIG_CBDOS_PRODUCT_TABLEHUB) || CBDOS_DEFAULT_VIEW == CBDOS_VIEW_TABLEHUB_KDS || CBDOS_DEFAULT_VIEW == CBDOS_VIEW_TABLEHUB_TABLETOP
     registerApp({
-        "config",
-        tr(StrId::STR_APP_CONFIG),
+        "tablehub_kds",
+        "TableHub KDS",
         AppOrigin::SYSTEM_NATIVE,
-        { IconType::SYSTEM_BUILTIN, "config", LV_SYMBOL_SETTINGS },
-        0x9D4EDD,
-        true,
-        []() {
-            using cbdos::security::LockService;
-            using cbdos::security::LockPolicy;
-            if (LockService::getInstance().getPolicy() == LockPolicy::SettingsOnly) {
-                LockPinModal::show(
-                    tr(StrId::STR_SEC_ENTER_PIN),
-                    []() {
-                        UIManager::getInstance().pushView(std::make_shared<ConfigView>());
-                    }
-                );
-            } else {
-                UIManager::getInstance().pushView(std::make_shared<ConfigView>());
-            }
-        }
+        { IconType::LVGL_SYMBOL, "", LV_SYMBOL_LIST },
+        0xF59E0B,
+        false,
+        []() { UIManager::getInstance().switchView(std::make_shared<TableHubKdsView>()); }
     });
 
-    // Demo de Pantalla Panorámica / Horizontal
     registerApp({
-        "landscape_test",
-        "Panoramica",
+        "tablehub_tabletop",
+        "TableHub Tabletop",
         AppOrigin::SYSTEM_NATIVE,
-        { IconType::LVGL_SYMBOL, "", LV_SYMBOL_IMAGE },
-        0x10B981, // Verde Esmeralda
-        true,
-        []() {
-            UIManager::getInstance().pushView(std::make_shared<LandscapeTestView>());
-        }
-    });
-
-#if defined(CONFIG_CBDOS_ENABLE_KVM)
-    // Cliente KVM Panorámico (Hardware P4)
-    registerApp({
-        "kvm_client",
-        "KVM Remote",
-        AppOrigin::SYSTEM_NATIVE,
-        { IconType::LVGL_SYMBOL, "", LV_SYMBOL_KEYBOARD },
-        0x0284C7, // Azul Cielo Táctico
-        true,
-        []() {
-            UIManager::getInstance().pushView(std::make_shared<KvmClientView>());
-        }
+        { IconType::LVGL_SYMBOL, "", LV_SYMBOL_HOME },
+        0x10B981,
+        false,
+        []() { UIManager::getInstance().switchView(std::make_shared<TableHubTabletopView>()); }
     });
 #endif
+
+    // Invocar proveedores externos registrados (ej. componente apps/)
+    for (auto& provider : m_providers) {
+        if (provider) {
+            provider(*this);
+        }
+    }
+}
+
+void AppRegistry::addAppProvider(AppProvider provider) {
+    if (!provider) return;
+    m_providers.push_back(std::move(provider));
+    if (m_initialized) {
+        m_providers.back()(*this);
+    }
+}
+
+void AppRegistry::setLuappLauncher(LuappLauncher launcher) {
+    m_luappLauncher = std::move(launcher);
+}
+
+bool AppRegistry::open(const std::string& id, const std::string& arg) {
+    initSystemApps();
+    const AppDescriptor* app = findApp(id);
+    if (!app) return false;
+    if (!arg.empty() && app->launchWithArg) {
+        app->launchWithArg(arg);
+        return true;
+    }
+    if (app->launchAction) {
+        app->launchAction();
+        return true;
+    }
+    return false;
+}
+
+bool AppRegistry::openFile(const std::string& filePath) {
+    initSystemApps();
+    size_t dotPos = filePath.rfind('.');
+    if (dotPos == std::string::npos || dotPos == filePath.size() - 1) return false;
+
+    std::string ext = filePath.substr(dotPos);
+    std::transform(ext.begin(), ext.end(), ext.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+
+    for (const auto& app : m_apps) {
+        for (const auto& handled : app.handledExtensions) {
+            std::string h = handled;
+            std::transform(h.begin(), h.end(), h.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            if (h == ext) {
+                return open(app.id, filePath);
+            }
+        }
+    }
+    return false;
 }
 
 void AppRegistry::registerApp(const AppDescriptor& app) {
@@ -496,7 +481,10 @@ void AppRegistry::rescanExternalApps() {
         std::string title = luaApp.name;
         std::string iconSymbol = luaApp.iconSymbol;
         desc.launchAction = [filePath, title, iconSymbol]() {
-            UIManager::getInstance().pushView(std::make_shared<LuappView>(filePath, title, iconSymbol));
+            auto& launcher = AppRegistry::getInstance().m_luappLauncher;
+            if (launcher) {
+                launcher(filePath, title, iconSymbol);
+            }
         };
 
         registerApp(desc);

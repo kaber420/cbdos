@@ -1,10 +1,10 @@
 #include "LuaRunnerView.hpp"
-#include "TextEditorView.hpp"
+#include "AppRegistry.hpp"
 #include "LuaRunner.hpp"
 #include "cbdos/storage.hpp"
 #include "cbdos/display.hpp"
-#include "../UIManager.hpp"
-#include "../themes/DefaultTheme.h"
+#include "UIManager.hpp"
+#include "themes/DefaultTheme.h"
 #include <algorithm>
 #include <cstring>
 #include <cstdlib>
@@ -318,11 +318,7 @@ void LuaRunnerView::btnEditCb(lv_event_t* e) {
     LuaRunnerView* self = static_cast<LuaRunnerView*>(lv_event_get_user_data(e));
     if (!self) return;
 
-    if (self->m_activeScript.empty()) {
-        UIManager::getInstance().pushView(std::make_shared<TextEditorView>());
-    } else {
-        UIManager::getInstance().pushView(std::make_shared<TextEditorView>(self->m_activeScript));
-    }
+    AppRegistry::getInstance().open("editor", self->m_activeScript);
 }
 
 void LuaRunnerView::btnClearCb(lv_event_t* e) {

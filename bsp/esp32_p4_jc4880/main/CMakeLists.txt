@@ -34,6 +34,7 @@ idf_component_register(
         "."
         "../hal"
     REQUIRES 
+        "apps"
         "core"
         "skuodi__libssh2_esp"
         "esp_driver_i2c"

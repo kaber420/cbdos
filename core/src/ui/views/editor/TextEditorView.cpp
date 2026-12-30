@@ -1,6 +1,6 @@
 #include "TextEditorView.hpp"
 #include "TextEditorLanguage.hpp"
-#include "LuaRunnerView.hpp"
+#include "../AppRegistry.hpp"
 #include "cbdos/storage.hpp"
 #include "cbdos/display.hpp"
 #include "../UIManager.hpp"
@@ -181,7 +181,7 @@ void TextEditorView::btnRunCb(lv_event_t* e) {
         self->updateTitle();
     }
 
-    UIManager::getInstance().pushView(std::make_shared<LuaRunnerView>(self->m_currentFilePath));
+    AppRegistry::getInstance().open("lua", self->m_currentFilePath);
 }
 
 // ── Modal: Guardar Como ──────────────────────────────────────────

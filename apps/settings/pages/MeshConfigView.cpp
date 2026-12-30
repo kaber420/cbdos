@@ -1,6 +1,6 @@
 #include "MeshConfigView.hpp"
-#include "../UIManager.hpp"
-#include "../themes/DefaultTheme.h"
+#include "UIManager.hpp"
+#include "themes/DefaultTheme.h"
 #include "cbdos/display.hpp"
 #include "cbdos/network.hpp"
 #include <cstdio>

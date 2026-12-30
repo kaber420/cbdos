@@ -9,6 +9,8 @@
 #include "cbdos/network.hpp"
 #include "cbdos/radio.hpp"
 #include "cbdos/ui.hpp"
+#include "AppRegistry.hpp"
+#include "apps_registry.hpp"
 #include "cbdos/mesh/mesh_engine.hpp"
 #include "cbdos/config_manager.hpp"
 #include "cbdos/language.hpp"
@@ -244,6 +246,7 @@ void setup() {
     cbdos::audio::setVolume(sysCfg.volume);
 
     // 6. Inicializar Sistema de Interfaz Gráfica Universal (Fase 1)
+    cbdos::ui::AppRegistry::getInstance().addAppProvider(cbdos::apps::registerAllApps);
     if (!cbdos::ui::init()) {
         cbdos::system::log(cbdos::system::LogLevel::Error, TAG, "Error inicializando UI Core en S3");
         return;

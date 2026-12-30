@@ -1,6 +1,6 @@
 #include "PowerConfigView.hpp"
-#include "../UIManager.hpp"
-#include "../themes/DefaultTheme.h"
+#include "UIManager.hpp"
+#include "themes/DefaultTheme.h"
 #include "PowerManager.hpp"
 #include "cbdos/language.hpp"
 #include "cbdos/system.hpp"

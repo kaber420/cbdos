@@ -1,6 +1,6 @@
 #include "StorageConfigView.hpp"
-#include "../UIManager.hpp"
-#include "../themes/DefaultTheme.h"
+#include "UIManager.hpp"
+#include "themes/DefaultTheme.h"
 #include "cbdos/storage.hpp"
 #include "cbdos/language.hpp"
 #include <cstdio>

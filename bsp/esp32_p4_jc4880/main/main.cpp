@@ -9,6 +9,8 @@
 #include "cbdos/flasher.hpp"
 #include "cbdos/uart.hpp"
 #include "cbdos/ui.hpp"
+#include "AppRegistry.hpp"
+#include "apps_registry.hpp"
 #include "cbdos/usb_manager.hpp"
 #include "cbdos/mesh/mesh_engine.hpp"
 #include "LVGL_Port.h"
@@ -168,6 +170,7 @@ extern "C" void app_main(void) {
 
     // 6. Inicializar Sistema de Interfaz Gráfica Universal
     if (LVGL_Port::getInstance().lock()) {
+        cbdos::ui::AppRegistry::getInstance().addAppProvider(cbdos::apps::registerAllApps);
         if (!cbdos::ui::init()) {
             cbdos::system::log(cbdos::system::LogLevel::Error, TAG, "Error inicializando UI Core");
             LVGL_Port::getInstance().unlock();

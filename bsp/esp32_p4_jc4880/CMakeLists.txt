@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.16)
 
 set(EXTRA_COMPONENT_DIRS 
     "${CMAKE_CURRENT_LIST_DIR}/../../core"
+    "${CMAKE_CURRENT_LIST_DIR}/../../apps"
 )
 
 # Aislamiento estricto de perfiles por carpeta de compilación (-B build/<perfil> o -B build_<perfil>)

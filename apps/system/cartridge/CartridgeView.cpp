@@ -6,9 +6,9 @@
 #if CBDOS_FEATURE_CARTRIDGE
 
 #include "CartridgeView.hpp"
-#include "../UiMetrics.hpp"
-#include "../UIManager.hpp"
-#include "../themes/DefaultTheme.h"
+#include "UiMetrics.hpp"
+#include "UIManager.hpp"
+#include "themes/DefaultTheme.h"
 #include "cbdos/cartridge.hpp"
 #include "cbdos/storage.hpp"
 #include "cbdos/display.hpp"

@@ -23,11 +23,6 @@
 #include "desktop/DashboardView.hpp"
 #endif
 
-#if defined(CONFIG_CBDOS_PRODUCT_TABLEHUB) || CBDOS_DEFAULT_VIEW == CBDOS_VIEW_TABLEHUB_KDS || CBDOS_DEFAULT_VIEW == CBDOS_VIEW_TABLEHUB_TABLETOP
-#include "views/tablehub/TableHubKdsView.hpp"
-#include "views/tablehub/TableHubTabletopView.hpp"
-#endif
-
 #include "modals/LockPinModal.hpp"
 #include "cbdos/security.hpp"
 
@@ -757,15 +752,11 @@ void UIManager::openAppDrawer() {
 }
 
 void UIManager::openTableHubKds() {
-#if defined(CONFIG_CBDOS_PRODUCT_TABLEHUB) || CBDOS_DEFAULT_VIEW == CBDOS_VIEW_TABLEHUB_KDS
-    switchView(std::make_shared<TableHubKdsView>());
-#endif
+    AppRegistry::getInstance().open("tablehub_kds");
 }
 
 void UIManager::openTableHubTabletop() {
-#if defined(CONFIG_CBDOS_PRODUCT_TABLEHUB) || CBDOS_DEFAULT_VIEW == CBDOS_VIEW_TABLEHUB_TABLETOP
-    switchView(std::make_shared<TableHubTabletopView>());
-#endif
+    AppRegistry::getInstance().open("tablehub_tabletop");
 }
 
 void UIManager::showNotification(const char* message, uint32_t durationMs) {

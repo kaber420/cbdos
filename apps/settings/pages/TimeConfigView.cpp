@@ -1,6 +1,6 @@
 #include "TimeConfigView.hpp"
-#include "../UIManager.hpp"
-#include "../themes/DefaultTheme.h"
+#include "UIManager.hpp"
+#include "themes/DefaultTheme.h"
 #include "cbdos/config_manager.hpp"
 #include "cbdos/time.hpp"
 #include "cbdos/network.hpp"

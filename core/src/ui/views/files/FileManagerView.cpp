@@ -2,11 +2,8 @@
 #include "FileManagerLanguage.hpp"
 #include "GalleryView.hpp"
 #include "TextEditorView.hpp"
-#include "LuaRunnerView.hpp"
 #include "MusicPlayerView.hpp"
-#if CBDOS_FEATURE_CARTRIDGE
-#include "CartridgeView.hpp"
-#endif
+#include "../AppRegistry.hpp"
 #include "../UIManager.hpp"
 #include "../UiMetrics.hpp"
 #include "../themes/DefaultTheme.h"
@@ -1032,14 +1029,14 @@ void FileManagerView::openSelectedInActivePane() {
         UIManager::getInstance().pushView(std::make_shared<TextEditorView>(fullFilePath));
     } else if (ext == ".lua") {
         UIManager::showToast("Abriendo en Lua Runner...");
-        UIManager::getInstance().pushView(std::make_shared<LuaRunnerView>(fullFilePath));
+        AppRegistry::getInstance().open("lua", fullFilePath);
     } else if (ext == ".mp3" || ext == ".wav") {
         UIManager::showToast("Abriendo reproductor de musica...");
         UIManager::getInstance().pushView(std::make_shared<MusicPlayerView>());
     } else if (ext == ".wad" || ext == ".gbc" || ext == ".gb") {
 #if CBDOS_FEATURE_CARTRIDGE
         UIManager::showToast("Abriendo Cartuchos...");
-        UIManager::getInstance().pushView(std::make_shared<CartridgeView>());
+        AppRegistry::getInstance().open("cartridge");
 #else
         UIManager::showToast("Cartuchos no disponibles en este perfil");
 #endif

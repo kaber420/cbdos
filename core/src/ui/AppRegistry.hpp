@@ -27,6 +27,13 @@ struct AppIconDescriptor {
     std::string fallbackSymbol = ""; // Símbolo LVGL para fallback elegante
 };
 
+struct AppManifest {
+    std::string version = "1.0.0";
+    std::string minOsVersion = "0.2.0";
+    std::vector<std::string> permissions; // ej. {"network", "storage", "radio"}
+    std::vector<std::string> requiresHw;  // ej. {"wifi", "ble", "audio", "sd"}
+};
+
 struct AppDescriptor {
     std::string id;
     std::string title;
@@ -35,18 +42,36 @@ struct AppDescriptor {
     uint32_t accentColor = 0x3B82F6;
     bool visibleInDashboard = true;
     std::function<void()> launchAction;
+    std::function<void(const std::string& arg)> launchWithArg;
+    std::vector<std::string> handledExtensions;
+    AppManifest manifest;
+    std::function<void()> daemonInit;
+    std::function<void()> daemonStop;
 };
 
 class AppRegistry {
 public:
+    using AppProvider = std::function<void(AppRegistry&)>;
+    using LuappLauncher = std::function<void(const std::string& filePath,
+                                             const std::string& title,
+                                             const std::string& iconSymbol)>;
+
     static AppRegistry& getInstance();
 
     // Inicializa el catálogo con las apps del sistema respetando los flags de perfil de compilación
     void initSystemApps();
 
+    // Registro de proveedores externos (ej. componente apps/)
+    void addAppProvider(AppProvider provider);
+    void setLuappLauncher(LuappLauncher launcher);
+
     // Registro dinámico
     void registerApp(const AppDescriptor& app);
     void unregisterApp(const std::string& id);
+
+    // Despacho desacoplado por ID o por extensión de archivo
+    bool open(const std::string& id, const std::string& arg = "");
+    bool openFile(const std::string& filePath);
 
     // Obtener apps visibles para el Dashboard
     const std::vector<AppDescriptor>& getVisibleApps() const { return m_apps; }
@@ -67,6 +92,8 @@ private:
     AppRegistry& operator=(const AppRegistry&) = delete;
 
     std::vector<AppDescriptor> m_apps;
+    std::vector<AppProvider> m_providers;
+    LuappLauncher m_luappLauncher;
     bool m_initialized = false;
 };
 

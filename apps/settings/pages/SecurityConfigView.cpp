@@ -1,7 +1,7 @@
 #include "SecurityConfigView.hpp"
-#include "../UIManager.hpp"
-#include "../themes/DefaultTheme.h"
-#include "../modals/LockPinModal.hpp"
+#include "UIManager.hpp"
+#include "themes/DefaultTheme.h"
+#include "modals/LockPinModal.hpp"
 #include "cbdos/language.hpp"
 #include "cbdos/system.hpp"
 #include <cstdio>

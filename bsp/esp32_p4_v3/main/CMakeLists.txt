@@ -62,6 +62,7 @@ idf_component_register(
         "${_dt_gen_dir}"
         "${CMAKE_CURRENT_LIST_DIR}/../.."
     REQUIRES
+        "apps"
         "core"
         "skuodi__libssh2_esp"
         "esp_driver_i2c"

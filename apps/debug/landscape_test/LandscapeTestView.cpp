@@ -1,6 +1,6 @@
 #include "LandscapeTestView.hpp"
-#include "../themes/DefaultTheme.h"
-#include "../ThemeEngine.hpp"
+#include "themes/DefaultTheme.h"
+#include "ThemeEngine.hpp"
 #include "cbdos/display.hpp"
 #include <cstdio>
 

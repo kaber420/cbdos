@@ -1,6 +1,6 @@
 #include "LuappView.hpp"
-#include "../UIManager.hpp"
-#include "../themes/DefaultTheme.h"
+#include "UIManager.hpp"
+#include "themes/DefaultTheme.h"
 #include "cbdos/lua_bridge.hpp"
 #include "cbdos/storage.hpp"
 #include "cbdos/system.hpp"

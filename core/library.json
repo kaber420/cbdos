@@ -7,11 +7,11 @@
     "srcDir": ".",
     "srcFilter": [
       "+<src/*>",
-      "+<lib/*>",
-      "-<src/kvm/*>"
+      "+<lib/*>"
     ],
     "flags": [
       "-I include",
+      "-I assets",
       "-I src/system",
       "-I src/ui",
       "-I src/ui/desktop",

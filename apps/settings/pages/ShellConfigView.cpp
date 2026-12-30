@@ -1,9 +1,9 @@
 #include "ShellConfigView.hpp"
 #include "ShellLayoutManager.hpp"
-#include "../AppRegistry.hpp"
-#include "../UIManager.hpp"
-#include "../UiMetrics.hpp"
-#include "../themes/DefaultTheme.h"
+#include "AppRegistry.hpp"
+#include "UIManager.hpp"
+#include "UiMetrics.hpp"
+#include "themes/DefaultTheme.h"
 #include "cbdos/language.hpp"
 #include "cbdos_build_profile.h"
 

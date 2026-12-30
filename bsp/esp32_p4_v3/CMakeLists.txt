@@ -5,6 +5,7 @@ set(ENV{CBDOS_BOARD} "${CBDOS_BOARD}")
 
 set(EXTRA_COMPONENT_DIRS
     "${CMAKE_CURRENT_LIST_DIR}/../../core"
+    "${CMAKE_CURRENT_LIST_DIR}/../../apps"
 )
 
 set(_base_defaults "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults")
