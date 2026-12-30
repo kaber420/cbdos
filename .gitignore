@@ -104,8 +104,8 @@ poseidon/
 references/
 
 # --- Svelte Web & Python Venv ---
-site/node_modules/
-site/dist/
+extras/web/site/node_modules/
+extras/web/site/dist/
 dist/
 .venv/
 

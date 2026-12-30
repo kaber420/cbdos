@@ -7,7 +7,7 @@ project_dir = env.get("PROJECT_DIR")
 workspace_root = os.path.abspath(os.path.join(project_dir, "..", ".."))
 
 cdtc_script = os.path.join(workspace_root, "tools", "cdtc.py")
-input_json = os.path.join(workspace_root, "boards", "jc3248w535.json")
+input_json = os.path.join(workspace_root, "bsp", "boards", "jc3248w535.json")
 output_header = os.path.join(project_dir, "include", "cbdos_device_tree.h")
 
 print(f"[CDT-S3] Generando Device Tree desde {input_json}...")

@@ -3,7 +3,7 @@
     {
       id: 'index',
       title: 'Visión del Sistema & Arquitectura',
-      file: 'manual/index.md',
+      file: 'extras/web/manual/index.md',
       desc: 'Introducción a CBDos, arquitectura y capacidades del sistema (Vectores Lottie, TTS, Cartuchos OTA).',
       icon: '📖',
       tag: 'General'
@@ -11,7 +11,7 @@
     {
       id: 'flashing',
       title: 'Guía de Flasheo e Instalación',
-      file: 'manual/getting-started/flashing.md',
+      file: 'extras/web/manual/getting-started/flashing.md',
       desc: 'Instrucciones paso a paso para compilar y flashear en ESP32-P4 (ESP-IDF) y ESP32-S3 (PlatformIO).',
       icon: '⚡',
       tag: 'Instalación'
@@ -19,7 +19,7 @@
     {
       id: 'hardware',
       title: 'Placas y Periféricos Soportados',
-      file: 'manual/hardware/supported-boards.md',
+      file: 'extras/web/manual/hardware/supported-boards.md',
       desc: 'Pinouts exactos, configuración de buses I2C/I2S, códec ES8311, táctil GT911 y pantalla ST7701S.',
       icon: '🔌',
       tag: 'Hardware'
@@ -27,7 +27,7 @@
     {
       id: 'apps',
       title: 'Catálogo y Manual de Apps',
-      file: 'manual/apps/overview.md',
+      file: 'extras/web/manual/apps/overview.md',
       desc: 'Detalles operativos de Flasher, FileManager, AudioPlayer, BadUSB, TextEditor y Cartridge Manager.',
       icon: '🕹️',
       tag: 'Software'
@@ -35,7 +35,7 @@
     {
       id: 'luapp',
       title: 'Guía de Desarrollo en Lua++',
-      file: 'manual/developers/luapp.md',
+      file: 'extras/web/manual/developers/luapp.md',
       desc: 'Manual completo de APIs, sandbox en PSRAM y ejemplos para crear tus propias micro-apps .luapp.',
       icon: '💻',
       tag: 'Desarrollo'
@@ -49,7 +49,7 @@
       <span class="section-tag">// DOCUMENTACIÓN LIMPIA & PORTABLE</span>
       <h2 class="section-title">Manuales del Sistema</h2>
       <p class="section-desc">
-        Documentación redactada en Markdown estándar y limpio dentro de la carpeta <code>manual/</code>, diseñada para leerse con <code>cat</code> o <code>glow</code> en la terminal, o directamente en CBDos.
+        Documentación redactada en Markdown estándar y limpio dentro de la carpeta <code>extras/web/manual/</code>, diseñada para leerse con <code>cat</code> o <code>glow</code> en la terminal, o directamente en CBDos.
       </p>
     </div>
 

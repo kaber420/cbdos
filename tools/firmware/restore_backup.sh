@@ -7,7 +7,7 @@ set -e
 
 # Directorios y rutas
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
+PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 BACKUP_DIR="$PROJECT_ROOT/firmware/backup"
 FULL_IMAGE="$BACKUP_DIR/JC4880P443C_full_16MB.bin"
 

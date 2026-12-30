@@ -7,7 +7,7 @@
 #   dist/cbdos-<board_id>-<soc>-v<ver>.ini
 #
 # Uso:
-#   ./scripts/release_firmware.sh [--version X.Y.Z] [--no-build] [--upload] [--tag] [--prerelease]
+#   ./tools/firmware/release_firmware.sh [--version X.Y.Z] [--no-build] [--upload] [--tag] [--prerelease]
 #
 #   --version     Sobrescribe la versión (por defecto: la de board_identity.hpp)
 #   --no-build    Omite idf.py/pio (empaqueta los build/ ya existentes)
@@ -19,7 +19,7 @@
 # esptool.py y gh (solo para --upload).
 
 set -euo pipefail
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DIST="$ROOT/dist"
 IDENTITY="$ROOT/core/include/cbdos/board_identity.hpp"
 
@@ -79,7 +79,7 @@ subprocess.run(['esptool', '--chip', 'esp32p4', 'merge-bin', '-o', out] + parts,
                check=True)
 EOF
   )
-  python3 "$ROOT/scripts/make_release_ini.py" "$out" jc4880p443 esp32-p4 "$VERSION"
+  python3 "$ROOT/tools/firmware/make_release_ini.py" "$out" jc4880p443 esp32-p4 "$VERSION"
 }
 
 merge_p4_v3() {
@@ -97,7 +97,7 @@ subprocess.run(['esptool', '--chip', 'esp32p4', 'merge-bin', '-o', out] + parts,
                check=True)
 EOF
   )
-  python3 "$ROOT/scripts/make_release_ini.py" "$out" jc1060p470 esp32-p4 "$VERSION"
+  python3 "$ROOT/tools/firmware/make_release_ini.py" "$out" jc1060p470 esp32-p4 "$VERSION"
 }
 
 merge_s3() {
@@ -108,7 +108,7 @@ merge_s3() {
     0x0 "${dir}/bootloader.bin" \
     0x8000 "${dir}/partitions.bin" \
     0x10000 "${dir}/firmware.bin"
-  python3 "$ROOT/scripts/make_release_ini.py" "$out" jc3248w535 esp32-s3 "$VERSION"
+  python3 "$ROOT/tools/firmware/make_release_ini.py" "$out" jc3248w535 esp32-s3 "$VERSION"
 }
 
 mkdir -p "$DIST"

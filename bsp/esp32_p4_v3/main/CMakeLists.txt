@@ -6,7 +6,7 @@ if(NOT CBDOS_BOARD)
     endif()
 endif()
 
-set(_dt_json "${CMAKE_CURRENT_LIST_DIR}/../../../boards/${CBDOS_BOARD}.json")
+set(_dt_json "${CMAKE_CURRENT_LIST_DIR}/../../boards/${CBDOS_BOARD}.json")
 if(NOT EXISTS "${_dt_json}")
     message(FATAL_ERROR "[CBDos-P4-v3] No existe el archivo de placa: ${_dt_json}")
 endif()
@@ -60,7 +60,7 @@ idf_component_register(
         "."
         "../hal"
         "${_dt_gen_dir}"
-        "${CMAKE_CURRENT_LIST_DIR}/../../.."
+        "${CMAKE_CURRENT_LIST_DIR}/../.."
     REQUIRES
         "core"
         "skuodi__libssh2_esp"

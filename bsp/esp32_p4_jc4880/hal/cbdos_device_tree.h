@@ -12,6 +12,7 @@ namespace cbdos {
 namespace board {
 
 // 0. Informacion General de Placa
+constexpr const char* BOARD_ID = "jc4880p443";
 constexpr const char* BOARD_NAME = "JC4880P443C";
 constexpr const char* BOARD_VERSION = "1.3";
 constexpr const char* SOC_TYPE = "esp32p4";
