@@ -141,5 +141,5 @@ if [ "$UPLOAD" -eq 1 ]; then
   fi
   (cd "$ROOT" && gh release create "v$VERSION" dist/cbdos-*-v"$VERSION"-merged.bin dist/cbdos-*-v"$VERSION"-merged.ini \
     "${GH_FLAGS[@]}" \
-    --title "CBDos v$VERSION" --notes "Firmwares merged-bin @0x0 + .ini (soc+board_id). Ver guía en el sitio #/flasheo.")
+    --title "CBDos v$VERSION" --notes "Firmwares merged-bin (offset 0x0) + .ini (soc+board_id). Ver guía en el sitio #/flasheo.")
 fi

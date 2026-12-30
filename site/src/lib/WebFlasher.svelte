@@ -34,7 +34,10 @@
   let detecting = $state(false);
   let detectError = $state<string | null>(null);
 
-  // Flasheo
+  // Flasheo local (.bin @0x0 — cero CORS, cero proxies externos)
+  let localFile = $state<File | null>(null);
+  let localSha256 = $state<string | null>(null);
+  let fileInputEl: HTMLInputElement | null = $state(null);
   let flashing = $state(false);
   let flashProgress = $state(0);
   let logLines = $state<string[]>([]);
@@ -310,9 +313,50 @@
       : `Downgrade: ${installed.ver} → ${selected.version}.`;
   }
 
-  // --- Flasheo real con esptool-js (merged-bin @0x0) ---
-  async function flashSelected() {
-    if (!selected || flashing) return;
+  function expectedSha(): string | null {
+    const raw = selected?.ini?.['sha256']?.trim().toLowerCase();
+    return raw && raw.length === 64 ? raw : null;
+  }
+
+  function shaMatchStatus(): 'match' | 'mismatch' | 'unknown' {
+    if (!localSha256) return 'unknown';
+    const exp = expectedSha();
+    if (!exp) return 'unknown';
+    return localSha256 === exp ? 'match' : 'mismatch';
+  }
+
+  async function onLocalFilePicked(e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    const f = input.files?.[0] ?? null;
+    done = null;
+    flashError = null;
+    localSha256 = null;
+    localFile = f;
+    if (!f) return;
+    log(`Archivo local: ${f.name} (${formatSize(f.size)})`);
+    try {
+      const buf = await f.arrayBuffer();
+      const digest = await crypto.subtle.digest('SHA-256', buf);
+      const hex = Array.from(new Uint8Array(digest))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+      localSha256 = hex;
+      const status = shaMatchStatus();
+      if (status === 'match') {
+        log(`SHA-256 verificado OK (${hex.slice(0, 12)}…) contra ${selected?.fileName}.`);
+      } else if (status === 'mismatch') {
+        log(`AVISO: SHA-256 (${hex.slice(0, 12)}…) no coincide con el .ini de ${selected?.fileName}.`);
+      } else {
+        log(`SHA-256 local: ${hex.slice(0, 12)}…`);
+      }
+    } catch {
+      log('No se pudo calcular SHA-256 en este contexto del navegador.');
+    }
+  }
+
+  // --- Flasheo real desde .bin local con esptool-js (merged-bin @0x0) ---
+  async function flashLocalFile() {
+    if (!localFile || flashing) return;
     if (!serialOK) {
       flashError = 'Tu navegador no soporta WebSerial. Usa Chrome/Edge en HTTPS o localhost.';
       return;
@@ -324,11 +368,8 @@
     let transport: any = null;
     let port: any = null;
     try {
-      log(`Descargando ${selected.fileName}…`);
-      const resp = await fetch(selected.downloadUrl);
-      if (!resp.ok) throw new Error(`Descarga HTTP ${resp.status}`);
-      const bin = new Uint8Array(await resp.arrayBuffer());
-      log(`Binario: ${(bin.length / 1024 / 1024).toFixed(2)} MB. Conecta la placa en modo download si el auto-reset falla.`);
+      const bin = new Uint8Array(await localFile.arrayBuffer());
+      log(`Leyendo ${localFile.name} (${(bin.length / 1024 / 1024).toFixed(2)} MB) desde disco…`);
 
       const { Transport, ESPLoader } = await import('esptool-js');
       port = await (navigator as any).serial.requestPort();
@@ -346,6 +387,12 @@
       });
       log(`Conectando (${board.soc} @${board.baud})…`);
       const chip = await loader.main();
+      const chipUp = String(chip).toUpperCase();
+      const wantP4 = board.soc.toLowerCase().includes('p4');
+      const wantS3 = board.soc.toLowerCase().includes('s3');
+      if ((wantP4 && !chipUp.includes('P4')) || (wantS3 && !chipUp.includes('S3'))) {
+        throw new Error(`SoC incompatible: conectaste "${chip}" pero la pestaña seleccionada es ${board.soc.toUpperCase()}.`);
+      }
       log(`Chip: ${chip}. Escribiendo merged @0x0…`);
       await loader.writeFlash({
         fileArray: [{ data: bin, address: 0 }],
@@ -360,7 +407,7 @@
       });
       log('Verificado. Reiniciando…');
       await loader.after('hard_reset');
-      done = `${selected.fileName} flasheado al 100 %. La placa reinicia con CBDos ${selected.version}.`;
+      done = `${localFile.name} flasheado al 100 %. La placa está reiniciando.`;
       log(done);
     } catch (e: any) {
       if (e?.name === 'NotFoundError') {
@@ -383,9 +430,8 @@
       <span class="badge badge-green">● Instalador Web v2.0</span>
       <h3>Flashea CBDos desde el navegador</h3>
       <p>
-        Lee los <code>Releases</code> de GitHub, filtra por
-        <code>soc + board_id</code> y escribe el <code>merged-bin @0x0</code>.
-        Requiere Chrome/Edge (WebSerial) en HTTPS o localhost.
+        1) Descarga el <code>merged-bin</code> del Release (sin servidores ni proxies).
+        2) Selecciónalo abajo y flashea directo en <code>@0x0</code> desde Chrome/Edge (WebSerial).
       </p>
     </div>
     <button class="btn btn-secondary" onclick={() => refreshReleases(true)} disabled={loading}>
@@ -472,26 +518,18 @@
     {/if}
   </div>
 
-  <!-- Acciones -->
+  <!-- Paso 1: Descarga desde GitHub Releases -->
   {#if selected}
     <div class="actions">
       <a class="btn btn-secondary" href={selected.downloadUrl} download={selected.fileName}>
-        ⬇ Descargar .bin
+        ⬇ 1. Descargar .bin ({selected.version})
       </a>
       {#if selected.iniUrl}
         <a class="btn btn-secondary" href={selected.iniUrl} download>
           .ini
         </a>
       {/if}
-      <button class="btn btn-primary" onclick={flashSelected} disabled={!serialOK || flashing}>
-        {flashing ? `Flasheando ${flashProgress}%…` : `⚡ Flashear ${selected.version} @0x0`}
-      </button>
     </div>
-    {#if flashing}
-      <div class="progress"><div class="bar" style="width: {flashProgress}%"></div></div>
-    {/if}
-    {#if done}<p class="ok">✓ {done}</p>{/if}
-    {#if flashError}<p class="err">{flashError}</p>{/if}
     {#if selected.notes}
       <details class="notes">
         <summary>Notas del release {selected.releaseTag}</summary>
@@ -499,6 +537,50 @@
       </details>
     {/if}
   {/if}
+
+  <!-- Paso 2: Flasheo local @0x0 (cero CORS, funciona incluso offline) -->
+  <div class="local-flash">
+    <span class="lbl">// PASO 2 — FLASHEAR ARCHIVO .BIN LOCAL @0x0</span>
+    <div class="actions">
+      <input
+        type="file"
+        accept=".bin"
+        bind:this={fileInputEl}
+        onchange={onLocalFilePicked}
+        hidden
+      />
+      <button class="btn btn-secondary" onclick={() => fileInputEl?.click()} disabled={flashing}>
+        📂 Elegir .bin local
+      </button>
+      <button
+        class="btn btn-primary"
+        onclick={flashLocalFile}
+        disabled={!localFile || !serialOK || flashing}
+      >
+        {flashing ? `Flasheando ${flashProgress}%…` : '⚡ 2. Flashear @0x0'}
+      </button>
+    </div>
+    {#if localFile}
+      <div class="local-info">
+        <strong>{localFile.name}</strong>
+        <span>· {formatSize(localFile.size)}</span>
+        {#if shaMatchStatus() === 'match'}
+          <span class="sha-ok">· ✓ SHA-256 coincide con .ini</span>
+        {:else if shaMatchStatus() === 'mismatch'}
+          <span class="sha-warn">· ⚠ SHA-256 distinto al .ini seleccionado</span>
+        {:else if localSha256}
+          <span class="muted">· SHA-256: <code>{localSha256.slice(0, 12)}…</code></span>
+        {/if}
+      </div>
+    {:else}
+      <p class="muted">Selecciona el <code>*-merged.bin</code> descargado para flashearlo sin instalar nada.</p>
+    {/if}
+    {#if flashing}
+      <div class="progress"><div class="bar" style="width: {flashProgress}%"></div></div>
+    {/if}
+    {#if done}<p class="ok">✓ {done}</p>{/if}
+    {#if flashError}<p class="err">{flashError}</p>{/if}
+  </div>
 
   <!-- Consola -->
   <div class="console">
@@ -556,6 +638,12 @@
   .tag.generic { color: var(--amber-core); border-color: rgba(255,176,32,.35); }
   .fw-sub { font-family: var(--font-mono); font-size: 0.75rem; color: var(--text-muted); margin-top: 0.25rem; }
   .actions { display: flex; gap: 0.8rem; flex-wrap: wrap; margin-bottom: 1rem; }
+  .local-flash { background: rgba(0,0,0,.35); border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm); padding: 1rem; margin-bottom: 1.2rem; }
+  .local-info { font-family: var(--font-mono); font-size: 0.78rem; color: var(--text-main);
+    display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.6rem; }
+  .sha-ok { color: var(--green-matrix); }
+  .sha-warn { color: var(--amber-core); }
   .progress { height: 8px; background: rgba(255,255,255,.06); border-radius: 4px; overflow: hidden; margin-bottom: 0.8rem; }
   .bar { height: 100%; background: var(--cyan-core); box-shadow: 0 0 12px var(--cyan-glow); transition: width .2s; }
   .notes { font-size: 0.8rem; color: var(--text-muted); margin-bottom: 1rem; }
