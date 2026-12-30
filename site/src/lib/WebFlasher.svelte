@@ -42,7 +42,15 @@
   let flashError = $state<string | null>(null);
 
   const serialOK = typeof navigator !== 'undefined' && 'serial' in navigator;
-  const BANNER_RE = /CBDOS:BOARD=(\S+)\s+SOC=(\S+)\s+VER=(\S+)/;
+  const BANNER_RE = /CBDOS:BOARD=(\S+)\s+SOC=(\S+)(?:\s+SILICON=\S+)?\s+VER=(\S+)/;
+
+  function resolveBoardIdFromBanner(rawBoard: string): string | null {
+    const up = rawBoard.toLowerCase();
+    if (up.includes('jc1060')) return 'jc1060p470';
+    if (up.includes('jc4880')) return 'jc4880p443';
+    if (up.includes('jc3248')) return 'jc3248w535';
+    return null;
+  }
 
   function log(msg: string) {
     const t = new Date().toLocaleTimeString('es-MX', { hour12: false });
@@ -243,6 +251,8 @@
         const m = await readBanner(port, 5000);
         if (m) {
           installed = { board: m[1], soc: m[2], ver: m[3], raw: m[0] };
+          const matchedId = resolveBoardIdFromBanner(m[1]);
+          if (matchedId) selectBoard(matchedId);
           log(`Instalado: ${m[0]}`);
         }
       } catch (e: any) {
@@ -266,8 +276,15 @@
             chipFound = chip;
             log(`Chip: ${chip.desc} · MAC ${chip.mac} · Flash ${chip.flashSize} · XTAL ${chip.crystal}MHz.`);
             const up = chip.desc.toUpperCase();
-            if (up.includes('P4')) selectBoard('jc4880p443');
-            else if (up.includes('S3')) selectBoard('jc3248w535');
+            if (up.includes('P4')) {
+              if (/V3\./i.test(chip.desc) || /REV(?:ISION)?\s*3/i.test(chip.desc)) {
+                selectBoard('jc1060p470');
+              } else {
+                selectBoard('jc4880p443');
+              }
+            } else if (up.includes('S3')) {
+              selectBoard('jc3248w535');
+            }
             log('Placa devuelta a modo app. Pulsa Detectar de nuevo para leer el firmware.');
           } else {
             detectError = 'Ni CBDos ni el bootloader responden. Revisa cable de datos, puerto USB-Serial/JTAG y alimentación.';

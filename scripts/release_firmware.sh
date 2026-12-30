@@ -135,6 +135,10 @@ if [ "$UPLOAD" -eq 1 ]; then
   if [ "$PRERELEASE" -eq 1 ]; then
     GH_FLAGS+=(--prerelease)
   fi
+  CURRENT_BRANCH="$(git -C "$ROOT" branch --show-current)"
+  if [ -n "$CURRENT_BRANCH" ]; then
+    GH_FLAGS+=(--target "$CURRENT_BRANCH")
+  fi
   (cd "$ROOT" && gh release create "v$VERSION" dist/cbdos-*-v"$VERSION"-merged.bin dist/cbdos-*-v"$VERSION"-merged.ini \
     "${GH_FLAGS[@]}" \
     --title "CBDos v$VERSION" --notes "Firmwares merged-bin @0x0 + .ini (soc+board_id). Ver guía en el sitio #/flasheo.")
