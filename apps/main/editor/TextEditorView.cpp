@@ -1,10 +1,10 @@
 #include "TextEditorView.hpp"
 #include "TextEditorLanguage.hpp"
-#include "../AppRegistry.hpp"
+#include "AppRegistry.hpp"
 #include "cbdos/storage.hpp"
 #include "cbdos/display.hpp"
-#include "../UIManager.hpp"
-#include "../themes/DefaultTheme.h"
+#include "UIManager.hpp"
+#include "themes/DefaultTheme.h"
 #include "cbdos/language.hpp"
 #include <algorithm>
 #include <cstring>

@@ -1,10 +1,10 @@
 #include "UtilitiesView.hpp"
-#include "utilities/TodoApp.hpp"
-#include "utilities/CalculatorApp.hpp"
-#include "utilities/StopwatchApp.hpp"
-#include "utilities/PomodoroApp.hpp"
-#include "../UIManager.hpp"
-#include "../themes/DefaultTheme.h"
+#include "TodoApp.hpp"
+#include "CalculatorApp.hpp"
+#include "StopwatchApp.hpp"
+#include "PomodoroApp.hpp"
+#include "UIManager.hpp"
+#include "themes/DefaultTheme.h"
 #include "cbdos/language.hpp"
 
 namespace cbdos {

@@ -3,7 +3,7 @@
 #include "cbdos/storage.hpp"
 #include "cbdos/time.hpp"
 #include "cbdos/system.hpp"
-#include "../themes/DefaultTheme.h"
+#include "themes/DefaultTheme.h"
 #include <cstdio>
 #include <ctime>
 #include <algorithm>

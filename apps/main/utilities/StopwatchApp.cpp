@@ -1,6 +1,6 @@
 #include "StopwatchApp.hpp"
-#include "../../UIManager.hpp"
-#include "../../themes/DefaultTheme.h"
+#include "UIManager.hpp"
+#include "themes/DefaultTheme.h"
 #include <cstdio>
 #include <vector>
 #include <cstdint>

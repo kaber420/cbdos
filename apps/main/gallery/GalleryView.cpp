@@ -1,8 +1,8 @@
 #include "GalleryView.hpp"
-#include "../UIManager.hpp"
-#include "../UiMetrics.hpp"
+#include "UIManager.hpp"
+#include "UiMetrics.hpp"
 #include "WallpaperManager.h"
-#include "../themes/DefaultTheme.h"
+#include "themes/DefaultTheme.h"
 #include "cbdos/storage.hpp"
 #include <src/misc/cache/instance/lv_image_cache.h>
 #include <algorithm>

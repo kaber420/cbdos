@@ -9,6 +9,7 @@
       "+<apps_registry.cpp>",
       "+<settings/**/*.cpp>",
       "+<system/**/*.cpp>",
+      "+<main/**/*.cpp>",
       "+<debug/lottie_test/*.cpp>",
       "+<debug/landscape_test/*.cpp>",
       "-<debug/kvm_client/*>",

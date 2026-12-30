@@ -39,18 +39,6 @@ set(CORE_SRCS
     "src/ui/mascot/RobotMascotWidget.cpp"
     "src/ui/desktop/DashboardView.cpp"
     "src/ui/desktop/AppDrawerView.cpp"
-    "src/ui/views/music/MusicPlayerView.cpp"
-    "src/ui/views/AudioRecorderView.cpp"
-    "src/ui/views/GalleryListView.cpp"
-    "src/ui/views/GalleryView.cpp"
-    "src/ui/views/RadioView.cpp"
-    "src/ui/views/radio/RadioView_PlayerBar.cpp"
-    "src/ui/views/radio/RadioView_Favorites.cpp"
-    "src/ui/views/radio/RadioView_Explore.cpp"
-    "src/ui/views/radio/RadioView_Modals.cpp"
-    "src/ui/views/radio/RadioView_AddManual.cpp"
-    "src/ui/views/editor/TextEditorView.cpp"
-    "src/ui/views/files/FileManagerView.cpp"
     "src/ui/views/HidView.cpp"
     "src/ui/views/DeckView.cpp"
     "src/ui/views/MeshCoreView.cpp"
@@ -61,12 +49,7 @@ set(CORE_SRCS
     "src/ui/views/meshcore/MeshCoreView_Winks.cpp"
     "src/services/mesh/meshcore/meshcore_client.cpp"
     "src/services/mesh/meshcore/meshcore_store.cpp"
-    "src/ui/views/UtilitiesView.cpp"
     "src/ui/views/TlvBrowserView.cpp"
-    "src/ui/views/utilities/CalculatorApp.cpp"
-    "src/ui/views/utilities/StopwatchApp.cpp"
-    "src/ui/views/utilities/PomodoroApp.cpp"
-    "src/ui/views/utilities/TodoApp.cpp"
     "src/ui/modals/DiagnosticsModal.cpp"
     "src/ui/modals/AboutModal.cpp"
     "src/ui/modals/LanguageModal.cpp"
@@ -204,16 +187,6 @@ if(NOT CONFIG_CBDOS_PRODUCT_TABLEHUB)
     )
 endif()
 
-# Vistas específicas de TableHub (si existen)
-if(CONFIG_CBDOS_PRODUCT_TABLEHUB)
-    if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/src/ui/views/tablehub/TableHubKdsView.cpp")
-        list(APPEND CORE_SRCS "src/ui/views/tablehub/TableHubKdsView.cpp")
-    endif()
-    if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/src/ui/views/tablehub/TableHubTabletopView.cpp")
-        list(APPEND CORE_SRCS "src/ui/views/tablehub/TableHubTabletopView.cpp")
-    endif()
-endif()
-
 # Módulo SDR (Software Defined Radio Companion): Solo si está habilitado en Kconfig / perfil
 if(CONFIG_CBDOS_FEATURE_SDR)
     list(APPEND CORE_SRCS
@@ -239,11 +212,6 @@ idf_component_register(
         "src/ui/components"
         "src/ui/mascot"
         "src/ui/views"
-        "src/ui/views/music"
-        "src/ui/views/editor"
-        "src/ui/views/files"
-        "src/ui/views/tablehub"
-        "src/ui/views/utilities"
         "src/apps/kerberos"
         "src/services/security"
         "src/services/security/kerberos"

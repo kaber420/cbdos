@@ -1,8 +1,8 @@
 #include "GalleryListView.hpp"
 #include "GalleryView.hpp"
-#include "../UIManager.hpp"
-#include "../UiMetrics.hpp"
-#include "../themes/DefaultTheme.h"
+#include "UIManager.hpp"
+#include "UiMetrics.hpp"
+#include "themes/DefaultTheme.h"
 #include "cbdos/storage.hpp"
 #include <algorithm>
 #include <cctype>

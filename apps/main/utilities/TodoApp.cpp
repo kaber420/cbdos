@@ -1,6 +1,6 @@
 #include "TodoApp.hpp"
-#include "../../UIManager.hpp"
-#include "../../themes/DefaultTheme.h"
+#include "UIManager.hpp"
+#include "themes/DefaultTheme.h"
 #include "cbdos/storage.hpp"
 #include "cbdos/msgpack_util.hpp"
 #include "cbdos/log.hpp"

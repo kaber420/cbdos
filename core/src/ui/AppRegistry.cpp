@@ -6,27 +6,12 @@
 #include "modals/LockPinModal.hpp"
 
 // Vistas del sistema
-#include "views/editor/TextEditorView.hpp"
-#include "views/files/FileManagerView.hpp"
 #include "views/HidView.hpp"
 #include "views/DeckView.hpp"
-#include "views/UtilitiesView.hpp"
 #include "views/TlvBrowserView.hpp"
 #include "views/MeshCoreView.hpp"
 #include "../apps/kerberos/KerberosView.hpp"
 #include "LuappManager.hpp"
-
-#if defined(CONFIG_CBDOS_PRODUCT_TABLEHUB) || CBDOS_DEFAULT_VIEW == CBDOS_VIEW_TABLEHUB_KDS || CBDOS_DEFAULT_VIEW == CBDOS_VIEW_TABLEHUB_TABLETOP
-#include "views/tablehub/TableHubKdsView.hpp"
-#include "views/tablehub/TableHubTabletopView.hpp"
-#endif
-
-#if CBDOS_FEATURE_MULTIMEDIA
-#include "views/music/MusicPlayerView.hpp"
-#include "views/AudioRecorderView.hpp"
-#include "views/GalleryListView.hpp"
-#include "views/RadioView.hpp"
-#endif
 
 #if CBDOS_FEATURE_FLASHER
 #include "views/FlasherView.hpp"
@@ -86,66 +71,6 @@ void AppRegistry::initSystemApps() {
         true,
         []() { UIManager::getInstance().pushView(std::make_shared<TlvBrowserView>()); }
     });
-
-#if CBDOS_FEATURE_MULTIMEDIA
-    // 2. Galería
-    registerApp({
-        "gallery",
-        tr(StrId::STR_APP_GALLERY),
-        AppOrigin::SYSTEM_NATIVE,
-        { IconType::SYSTEM_BUILTIN, "gallery", LV_SYMBOL_IMAGE },
-        0xF72585,
-        true,
-        []() { UIManager::getInstance().pushView(std::make_shared<GalleryListView>()); }
-    });
-#endif
-
-    // 3. Administrador de Archivos
-    registerApp({
-        "files",
-        tr(StrId::STR_APP_FILES),
-        AppOrigin::SYSTEM_NATIVE,
-        { IconType::SYSTEM_BUILTIN, "files", LV_SYMBOL_FILE },
-        0xFFB703,
-        true,
-        []() { UIManager::getInstance().pushView(std::make_shared<FileManagerView>()); }
-    });
-
-    // 4. Utilidades
-    registerApp({
-        "utilities",
-        tr(StrId::STR_APP_UTILITIES),
-        AppOrigin::SYSTEM_NATIVE,
-        { IconType::SYSTEM_BUILTIN, "utilities", LV_SYMBOL_SETTINGS },
-        0x7209B7,
-        true,
-        []() { UIManager::getInstance().pushView(std::make_shared<UtilitiesView>()); }
-    });
-
-    // 7. Editor de Texto
-    registerApp({
-        "editor",
-        tr(StrId::STR_APP_EDITOR),
-        AppOrigin::SYSTEM_NATIVE,
-        { IconType::SYSTEM_BUILTIN, "editor", LV_SYMBOL_EDIT },
-        0x3B82F6,
-        true,
-        []() { UIManager::getInstance().pushView(std::make_shared<TextEditorView>()); },
-        [](const std::string& path) { UIManager::getInstance().pushView(std::make_shared<TextEditorView>(path)); }
-    });
-
-#if CBDOS_FEATURE_MULTIMEDIA
-    // 8. Radio Web
-    registerApp({
-        "radio",
-        tr(StrId::STR_APP_RADIO),
-        AppOrigin::SYSTEM_NATIVE,
-        { IconType::SYSTEM_BUILTIN, "radio", LV_SYMBOL_AUDIO },
-        0x8B5CF6,
-        true,
-        []() { UIManager::getInstance().pushView(std::make_shared<RadioView>()); }
-    });
-#endif
 
 #if CBDOS_FEATURE_FLASHER
     // 9. Flasheador USB
@@ -256,30 +181,6 @@ void AppRegistry::initSystemApps() {
     });
 #endif
 
-#if CBDOS_FEATURE_MULTIMEDIA
-    // 14. Grabadora de Audio
-    registerApp({
-        "recorder",
-        tr(StrId::STR_APP_RECORDER),
-        AppOrigin::SYSTEM_NATIVE,
-        { IconType::SYSTEM_BUILTIN, "recorder", LV_SYMBOL_AUDIO },
-        0xEF4444,
-        true,
-        []() { UIManager::getInstance().pushView(std::make_shared<AudioRecorderView>()); }
-    });
-
-    // 15. Reproductor de Música
-    registerApp({
-        "music",
-        tr(StrId::STR_APP_MUSIC),
-        AppOrigin::SYSTEM_NATIVE,
-        { IconType::SYSTEM_BUILTIN, "music", LV_SYMBOL_AUDIO },
-        0x00E5FF,
-        true,
-        []() { UIManager::getInstance().pushView(std::make_shared<MusicPlayerView>()); }
-    });
-#endif
-
     // 16. Kerberos Vault
     registerApp({
         "kerberos",
@@ -340,28 +241,6 @@ void AppRegistry::initSystemApps() {
         0xD90429,
         true,
         []() { UIManager::getInstance().pushView(std::make_shared<BleStrikeView>()); }
-    });
-#endif
-
-#if defined(CONFIG_CBDOS_PRODUCT_TABLEHUB) || CBDOS_DEFAULT_VIEW == CBDOS_VIEW_TABLEHUB_KDS || CBDOS_DEFAULT_VIEW == CBDOS_VIEW_TABLEHUB_TABLETOP
-    registerApp({
-        "tablehub_kds",
-        "TableHub KDS",
-        AppOrigin::SYSTEM_NATIVE,
-        { IconType::LVGL_SYMBOL, "", LV_SYMBOL_LIST },
-        0xF59E0B,
-        false,
-        []() { UIManager::getInstance().switchView(std::make_shared<TableHubKdsView>()); }
-    });
-
-    registerApp({
-        "tablehub_tabletop",
-        "TableHub Tabletop",
-        AppOrigin::SYSTEM_NATIVE,
-        { IconType::LVGL_SYMBOL, "", LV_SYMBOL_HOME },
-        0x10B981,
-        false,
-        []() { UIManager::getInstance().switchView(std::make_shared<TableHubTabletopView>()); }
     });
 #endif
 

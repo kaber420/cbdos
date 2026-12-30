@@ -1,5 +1,5 @@
 #include "CalculatorApp.hpp"
-#include "../../themes/DefaultTheme.h"
+#include "themes/DefaultTheme.h"
 #include <cstdio>
 #include <cmath>
 #include <string>

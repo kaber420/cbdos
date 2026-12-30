@@ -20,7 +20,6 @@
       "-I src/ui/views",
       "-I src/ui/views/omniwisp",
       "-I src/ui/views/restprober",
-      "-I src/ui/views/utilities",
       "-I src/ui/views/meshcore",
       "-I src/services/mesh/tlv",
       "-I src/services/mesh",

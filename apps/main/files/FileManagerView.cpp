@@ -1,12 +1,9 @@
 #include "FileManagerView.hpp"
 #include "FileManagerLanguage.hpp"
-#include "GalleryView.hpp"
-#include "TextEditorView.hpp"
-#include "MusicPlayerView.hpp"
-#include "../AppRegistry.hpp"
-#include "../UIManager.hpp"
-#include "../UiMetrics.hpp"
-#include "../themes/DefaultTheme.h"
+#include "AppRegistry.hpp"
+#include "UIManager.hpp"
+#include "UiMetrics.hpp"
+#include "themes/DefaultTheme.h"
 #include "cbdos/display.hpp"
 #include "cbdos/storage.hpp"
 #include "cbdos/language.hpp"
@@ -1014,25 +1011,25 @@ void FileManagerView::openSelectedInActivePane() {
     std::string fullFilePath = buildFullPath(pane.storage, pane.currentPath, item.name);
     std::string ext = getExtensionLower(item.name);
 
-    if (ext == ".jpg" || ext == ".jpeg" || ext == ".bin" || ext == ".raw") {
+    if (ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".bmp" ||
+        ext == ".gif" || ext == ".bin" || ext == ".raw") {
+        std::string targetPath = fullFilePath;
         if (pane.storage == cbdos::storage::StorageType::SdCard) {
             std::string relPath = (pane.currentPath == "/") ? ("/" + item.name) : (pane.currentPath + "/" + item.name);
-            std::string lvglPath = "A:" + relPath;
-            UIManager::getInstance().pushView(std::make_shared<GalleryView>(lvglPath, item.name));
-        } else {
-            UIManager::getInstance().pushView(std::make_shared<GalleryView>(fullFilePath, item.name));
+            targetPath = "A:" + relPath;
         }
+        AppRegistry::getInstance().open("gallery", targetPath);
     } else if (ext == ".txt" || ext == ".json" || ext == ".ini" || ext == ".enc" ||
                ext == ".log" || ext == ".csv" || ext == ".md" || ext == ".c" ||
                ext == ".h" || ext == ".cpp") {
         UIManager::showToast("Abriendo en Editor...");
-        UIManager::getInstance().pushView(std::make_shared<TextEditorView>(fullFilePath));
+        AppRegistry::getInstance().open("editor", fullFilePath);
     } else if (ext == ".lua") {
         UIManager::showToast("Abriendo en Lua Runner...");
         AppRegistry::getInstance().open("lua", fullFilePath);
-    } else if (ext == ".mp3" || ext == ".wav") {
+    } else if (ext == ".mp3" || ext == ".wav" || ext == ".aac") {
         UIManager::showToast("Abriendo reproductor de musica...");
-        UIManager::getInstance().pushView(std::make_shared<MusicPlayerView>());
+        AppRegistry::getInstance().open("music", fullFilePath);
     } else if (ext == ".wad" || ext == ".gbc" || ext == ".gb") {
 #if CBDOS_FEATURE_CARTRIDGE
         UIManager::showToast("Abriendo Cartuchos...");

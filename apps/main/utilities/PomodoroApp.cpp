@@ -1,6 +1,6 @@
 #include "PomodoroApp.hpp"
-#include "../../UIManager.hpp"
-#include "../../themes/DefaultTheme.h"
+#include "UIManager.hpp"
+#include "themes/DefaultTheme.h"
 #include "cbdos/audio.hpp"
 #include <cstdio>
 #include <vector>

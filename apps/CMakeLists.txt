@@ -14,7 +14,31 @@ set(APPS_SRCS
     "system/lua_runner/LuappView.cpp"
     "debug/lottie_test/LottieTestView.cpp"
     "debug/landscape_test/LandscapeTestView.cpp"
+    "main/files/FileManagerView.cpp"
+    "main/editor/TextEditorView.cpp"
+    "main/music/MusicPlayerView.cpp"
+    "main/radio/RadioView.cpp"
+    "main/radio/RadioView_PlayerBar.cpp"
+    "main/radio/RadioView_Favorites.cpp"
+    "main/radio/RadioView_Explore.cpp"
+    "main/radio/RadioView_Modals.cpp"
+    "main/radio/RadioView_AddManual.cpp"
+    "main/gallery/GalleryListView.cpp"
+    "main/gallery/GalleryView.cpp"
+    "main/recorder/AudioRecorderView.cpp"
+    "main/utilities/UtilitiesView.cpp"
+    "main/utilities/CalculatorApp.cpp"
+    "main/utilities/StopwatchApp.cpp"
+    "main/utilities/PomodoroApp.cpp"
+    "main/utilities/TodoApp.cpp"
 )
+
+if(CONFIG_CBDOS_PRODUCT_TABLEHUB)
+    list(APPEND APPS_SRCS
+        "main/tablehub/TableHubKdsView.cpp"
+        "main/tablehub/TableHubTabletopView.cpp"
+    )
+endif()
 
 if(NOT CONFIG_CBDOS_PRODUCT_TABLEHUB)
     list(APPEND APPS_SRCS

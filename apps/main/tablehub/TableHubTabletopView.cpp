@@ -1,7 +1,7 @@
 #include "TableHubTabletopView.hpp"
 #include "TableHubLanguage.hpp"
-#include "../../UIManager.hpp"
-#include "../../themes/DefaultTheme.h"
+#include "UIManager.hpp"
+#include "themes/DefaultTheme.h"
 #include "cbdos/system.hpp"
 
 namespace cbdos {

@@ -4,8 +4,8 @@
 #include "cbdos/storage.hpp"
 #include "cbdos/display.hpp"
 #include "cbdos/language.hpp"
-#include "../UIManager.hpp"
-#include "../themes/DefaultTheme.h"
+#include "UIManager.hpp"
+#include "themes/DefaultTheme.h"
 #include <src/misc/cache/instance/lv_image_cache.h>
 #include <cstdio>
 #include <cstring>
