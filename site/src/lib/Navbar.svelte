@@ -23,7 +23,7 @@
       </div>
       <div class="brand-text">
         <span class="brand-name">CBD<span class="brand-accent">os</span></span>
-        <span class="brand-version">v0.2.3</span>
+        <span class="brand-version">v0.2.7</span>
       </div>
     </a>
 

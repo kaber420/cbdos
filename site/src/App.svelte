@@ -22,7 +22,7 @@
       '/hardware': 'Hardware Compatible | CBDos',
       '/apps': 'Aplicaciones Integradas | CBDos',
       '/luapp': 'Micro-Apps Lua++ | CBDos',
-      '/flasheo': 'Guía de Flasheo | CBDos',
+      '/flasheo': 'Instalador | CBDos',
       '/manuales': 'Manuales del Sistema | CBDos',
     };
     document.title = titles[route];

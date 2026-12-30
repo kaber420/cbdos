@@ -4,7 +4,7 @@
       <div class="footer-brand-col">
         <div class="footer-brand">
           <span class="brand-name">CBD<span class="brand-accent">os</span></span>
-          <span class="brand-badge">v0.2.3</span>
+          <span class="brand-badge">v0.2.7</span>
         </div>
         <p class="footer-tagline">
           Sistema operativo para cyberdecks y consolas portátiles basadas en ESP32.
@@ -42,7 +42,7 @@
         <h4>Código & Comunidad</h4>
         <ul>
           <li><a href="https://github.com/kaber420/cbdos" target="_blank" rel="noopener noreferrer">Repositorio GitHub</a></li>
-          <li><a href="https://github.com/kaber420/cbdos/tree/v0.2.3-dev" target="_blank" rel="noopener noreferrer">Rama de Desarrollo (v0.2.3-dev)</a></li>
+          <li><a href="https://github.com/kaber420/cbdos/tree/bsp-p4-v3" target="_blank" rel="noopener noreferrer">Rama Activa (bsp-p4-v3)</a></li>
           <li><a href="https://github.com/kaber420/cbdos/issues" target="_blank" rel="noopener noreferrer">Reportar un Bug</a></li>
           <li><a href="https://github.com/kaber420/cbdos/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">Licencia GPLv3</a></li>
         </ul>

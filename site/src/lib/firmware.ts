@@ -39,8 +39,9 @@ export interface GhRelease {
 const VER_RE = /v?(\d+\.\d+\.\d+(?:[-._][0-9A-Za-z.]+)?)/;
 
 export function parseVersion(tagOrName: string): string {
-  const m = tagOrName.match(VER_RE);
-  return m ? m[1] : tagOrName;
+  const cleaned = tagOrName.replace(/(-merged)?\.bin$/i, '');
+  const m = cleaned.match(VER_RE);
+  return m ? m[1] : cleaned;
 }
 
 function parseIni(text: string): Record<string, string> {

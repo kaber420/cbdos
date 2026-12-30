@@ -16,7 +16,7 @@ export const ROUTES: { path: Route; label: string; title: string }[] = [
   { path: '/hardware', label: 'Hardware', title: 'Hardware Compatible | CBDos' },
   { path: '/apps', label: 'Apps', title: 'Aplicaciones Integradas | CBDos' },
   { path: '/luapp', label: 'Lua++', title: 'Micro-Apps Lua++ | CBDos' },
-  { path: '/flasheo', label: 'Flasheo', title: 'Guía de Flasheo | CBDos' },
+  { path: '/flasheo', label: 'Instalador', title: 'Instalador | CBDos' },
   { path: '/manuales', label: 'Manuales', title: 'Manuales del Sistema | CBDos' },
 ];
 

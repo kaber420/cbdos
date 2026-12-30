@@ -30,13 +30,14 @@ struct BoardInfo {
     const char* boardId;   // ej: "jc4880p443" — clave de filtro en Releases
     const char* soc;       // ej: "esp32-p4"   — clave de filtro en Releases
     const char* boardName; // ej: "Guition JC4880P443C" — solo display
+    const char* rev;       // ej: "v1.3" / "v3+" — revisión de silicio opcional
 };
 
 // Catálogo v1. Añadir una entrada por tablilla futura (sin romper nada).
 inline const BoardInfo kBoards[] = {
-    {"jc4880p443", "esp32-p4", "Guition JC4880P443C"},
-    {"jc1060p470", "esp32-p4", "Guition JC1060P470C"},
-    {"jc3248w535", "esp32-s3", "Guition JC3248W535"},
+    {"jc4880p443", "esp32-p4", "Guition JC4880P443C", "v1.3"},
+    {"jc1060p470", "esp32-p4", "Guition JC1060P470C", "v3+"},
+    {"jc3248w535", "esp32-s3", "Guition JC3248W535",  ""},
 };
 inline constexpr int kBoardCount = 3;
 
@@ -52,12 +53,16 @@ inline const BoardInfo* findBoard(const char* boardId) {
     return nullptr;
 }
 
-// "CBDOS:BOARD=jc4880p443 SOC=esp32-p4 VER=0.2.7"
+// "CBDOS:BOARD=jc1060p470 SOC=esp32-p4 REV=v3+ VER=0.2.7"
 inline std::string bannerFor(const BoardInfo& b) {
     std::string s(kBannerPrefix);
     s += b.boardId;
     s += " SOC=";
     s += b.soc;
+    if (b.rev && b.rev[0]) {
+        s += " REV=";
+        s += b.rev;
+    }
     s += " VER=";
     s += version();
     return s;
