@@ -4,6 +4,8 @@
 #include "../themes/DefaultTheme.h"
 #include "../../network/RestProberService.hpp"
 
+#include <cstdio>
+
 namespace cbdos {
 namespace ui {
 
@@ -26,12 +28,16 @@ bool RestProberView::onCreate(lv_obj_t* parent) {
     DefaultTheme::applyFlatBg(m_container);
 
     createControlBar(m_container);
-    createTabs(m_container);
+    createTabBarAndPanes(m_container);
+
+    switchMainTab(0);
+    updateTabLabels();
 
     return true;
 }
 
 void RestProberView::onDestroy() {
+    closeActiveModal();
     UIManager::closeKeyboard();
     m_headerRows.clear();
     BaseView::onDestroy();
@@ -42,7 +48,11 @@ void RestProberView::onShow() {
     auto& header = UIManager::getInstance().getHeaderBar();
     header.setTitle("RestProber");
     header.showWifi(true);
-    header.showBackButton(true, []() {
+    header.showBackButton(true, [this]() {
+        if (m_activeModal) {
+            closeActiveModal();
+            return;
+        }
         UIManager::closeKeyboard();
         UIManager::getInstance().popView();
     });
@@ -51,9 +61,11 @@ void RestProberView::onShow() {
     });
 
     rebuildCollectionsList();
+    updateTabLabels();
 }
 
 void RestProberView::onHide() {
+    closeActiveModal();
     UIManager::closeKeyboard();
     UIManager::getInstance().getHeaderBar().clearRightAction();
     BaseView::onHide();
@@ -66,95 +78,237 @@ void RestProberView::setTargetUrl(const std::string& url) {
     }
 }
 
-// ── Pestañas de Configuración (LVGL TabView) ─────────────────────────────────
+// ── Barra de pestañas segmentada estilo DefaultTheme ─────────────────────────
 
-void RestProberView::createTabs(lv_obj_t* parent) {
+void RestProberView::createTabBarAndPanes(lv_obj_t* parent) {
     using namespace restprober;
 
-    m_tabView = lv_tabview_create(parent);
-    lv_obj_set_size(m_tabView, LV_PCT(100), LV_PCT(100));
-    lv_obj_set_flex_grow(m_tabView, 1);
-    lv_obj_set_style_bg_color(m_tabView, lv_color_hex(0x13151F), 0);
-    lv_obj_set_style_radius(m_tabView, 10, 0);
-    lv_obj_set_style_border_color(m_tabView, lv_color_hex(kColBorder), 0);
-    lv_obj_set_style_border_width(m_tabView, 1, 0);
-    lv_obj_add_event_cb(m_tabView, tabChangeCb, LV_EVENT_VALUE_CHANGED, this);
+    lv_obj_t* tabBar = lv_obj_create(parent);
+    lv_obj_set_size(tabBar, LV_PCT(100), 38);
+    lv_obj_set_flex_flow(tabBar, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_all(tabBar, 3, 0);
+    lv_obj_set_style_pad_gap(tabBar, 4, 0);
+    DefaultTheme::applySunkenCard(tabBar, 10);
 
-    lv_obj_t* tabHeaders = lv_tabview_add_tab(m_tabView, "Headers");
-    lv_obj_t* tabBody    = lv_tabview_add_tab(m_tabView, "Body");
-    lv_obj_t* tabResp    = lv_tabview_add_tab(m_tabView, "Response");
-    lv_obj_t* tabSaved   = lv_tabview_add_tab(m_tabView, "Colecciones");
+    static const char* kTabNames[3] = {"Pruebas", "Respuesta", "Avanzado"};
+    for (int i = 0; i < 3; ++i) {
+        lv_obj_t* btn = lv_button_create(tabBar);
+        lv_obj_set_height(btn, LV_PCT(100));
+        lv_obj_set_flex_grow(btn, 1);
+        lv_obj_set_style_radius(btn, 8, 0);
+        lv_obj_set_style_border_width(btn, 1, 0);
+        lv_obj_set_style_pad_all(btn, 0, 0);
+        lv_obj_set_user_data(btn, reinterpret_cast<void*>(static_cast<uintptr_t>(i)));
+        lv_obj_add_event_cb(btn, [](lv_event_t* e) {
+            auto* self = static_cast<RestProberView*>(lv_event_get_user_data(e));
+            lv_obj_t* target = static_cast<lv_obj_t*>(lv_event_get_target(e));
+            if (!self || !target) return;
+            int idx = static_cast<int>(reinterpret_cast<uintptr_t>(lv_obj_get_user_data(target)));
+            self->switchMainTab(idx);
+        }, LV_EVENT_CLICKED, this);
 
-    setupHeadersTab(tabHeaders);
-    setupBodyTab(tabBody);
-    setupResponseTab(tabResp);
-    setupCollectionsTab(tabSaved);
-}
+        lv_obj_t* lbl = lv_label_create(btn);
+        lv_label_set_text(lbl, kTabNames[i]);
+        lv_obj_center(lbl);
 
-void RestProberView::tabChangeCb(lv_event_t* e) {
-    // Al cambiar de pestaña cerramos el teclado para evitar solapamientos visuales
-    UIManager::closeKeyboard();
-}
-
-// ── Ejecución de la Petición Asíncrona ───────────────────────────────────────
-
-void RestProberView::sendRequest() {
-    using namespace restprober;
-    UIManager::closeKeyboard();
-
-    if (!m_taUrl) return;
-    std::string url = lv_textarea_get_text(m_taUrl);
-    if (url.empty() || url == "http://" || url == "https://") {
-        UIManager::showToast("Ingresa una URL valida");
-        return;
+        m_tabBtns[i] = btn;
+        m_tabLbls[i] = lbl;
     }
 
+    // Contenedor de paneles
+    lv_obj_t* content = lv_obj_create(parent);
+    lv_obj_set_size(content, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_flex_grow(content, 1);
+    lv_obj_set_style_pad_all(content, 0, 0);
+    lv_obj_set_style_bg_opa(content, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(content, 0, 0);
+    DefaultTheme::disableScroll(content);
+
+    m_panePruebas = lv_obj_create(content);
+    lv_obj_set_size(m_panePruebas, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_opa(m_panePruebas, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(m_panePruebas, 0, 0);
+    lv_obj_set_style_pad_all(m_panePruebas, 0, 0);
+
+    m_paneResponse = lv_obj_create(content);
+    lv_obj_set_size(m_paneResponse, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_opa(m_paneResponse, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(m_paneResponse, 0, 0);
+    lv_obj_set_style_pad_all(m_paneResponse, 0, 0);
+
+    m_paneAdvanced = lv_obj_create(content);
+    lv_obj_set_size(m_paneAdvanced, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_opa(m_paneAdvanced, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(m_paneAdvanced, 0, 0);
+    lv_obj_set_style_pad_all(m_paneAdvanced, 0, 0);
+
+    setupCollectionsTab(m_panePruebas);
+    setupResponseTab(m_paneResponse);
+    setupAdvancedTab(m_paneAdvanced);
+}
+
+void RestProberView::switchMainTab(int index) {
+    using namespace restprober;
+    UIManager::closeKeyboard();
+    m_activeMainTab = index;
+
+    setHidden(m_panePruebas, index != 0);
+    setHidden(m_paneResponse, index != 1);
+    setHidden(m_paneAdvanced, index != 2);
+
+    for (int i = 0; i < 3; ++i) {
+        if (!m_tabBtns[i] || !m_tabLbls[i]) continue;
+        if (i == index) {
+            lv_obj_set_style_bg_color(m_tabBtns[i], lv_color_hex(0x1E293B), 0);
+            lv_obj_set_style_bg_opa(m_tabBtns[i], LV_OPA_COVER, 0);
+            lv_obj_set_style_border_color(m_tabBtns[i], lv_color_hex(kColAccent), 0);
+            lv_obj_set_style_text_color(m_tabLbls[i], lv_color_hex(kColAccent), 0);
+        } else {
+            lv_obj_set_style_bg_color(m_tabBtns[i], lv_color_hex(kColBgSunken), 0);
+            lv_obj_set_style_bg_opa(m_tabBtns[i], LV_OPA_TRANSP, 0);
+            lv_obj_set_style_border_color(m_tabBtns[i], lv_color_hex(kColBgSunken), 0);
+            lv_obj_set_style_text_color(m_tabLbls[i], lv_color_hex(kColTextMuted), 0);
+        }
+    }
+
+    if (index == 0) {
+        rebuildCollectionsList();
+    }
+}
+
+void RestProberView::updateTabLabels() {
+    char buf[32];
+    if (m_tabLbls[1] && lv_obj_is_valid(m_tabLbls[1])) {
+        if (!m_hasResponse) {
+            lv_label_set_text(m_tabLbls[1], "Respuesta");
+        } else if (m_lastResponse.statusCode > 0) {
+            snprintf(buf, sizeof(buf), "Resp %d", m_lastResponse.statusCode);
+            lv_label_set_text(m_tabLbls[1], buf);
+        } else {
+            lv_label_set_text(m_tabLbls[1], "Resp ERR");
+        }
+    }
+    if (m_tabLbls[2] && lv_obj_is_valid(m_tabLbls[2])) {
+        int count = 0;
+        for (const auto& r : m_headerRows) {
+            if (r.taKey && lv_obj_is_valid(r.taKey) && lv_textarea_get_text(r.taKey)[0] != '\0') {
+                count++;
+            }
+        }
+        bool hasBody = (m_taBody && lv_obj_is_valid(m_taBody) && lv_textarea_get_text(m_taBody)[0] != '\0');
+        if (count > 0 || hasBody) {
+            snprintf(buf, sizeof(buf), "Avanz (%d%s)", count, hasBody ? "+" : "");
+            lv_label_set_text(m_tabLbls[2], buf);
+        } else {
+            lv_label_set_text(m_tabLbls[2], "Avanzado");
+        }
+    }
+}
+
+void RestProberView::setSendBusy(bool busy) {
+    using namespace restprober;
+    if (m_lblSend && lv_obj_is_valid(m_lblSend)) {
+        lv_label_set_text(m_lblSend, busy ? "..." : LV_SYMBOL_PLAY);
+    }
+    if (m_btnSend && lv_obj_is_valid(m_btnSend)) {
+        lv_obj_set_style_bg_color(m_btnSend, lv_color_hex(busy ? kColGray : kColAccent), 0);
+        if (busy) {
+            lv_obj_add_state(m_btnSend, LV_STATE_DISABLED);
+        } else {
+            lv_obj_remove_state(m_btnSend, LV_STATE_DISABLED);
+        }
+    }
+}
+
+http::HttpRequest RestProberView::buildRequestFromUi() const {
     http::HttpRequest req;
-    req.url = url;
+    req.timeoutMs = m_timeoutMs;
+    req.insecure = m_tlsInsecure;
 
-    // 1. Obtener método seleccionado
-    uint16_t sel = lv_dropdown_get_selected(m_dropdownMethod);
-    switch (sel) {
-        case 0: req.method = http::HttpMethod::Get; break;
-        case 1: req.method = http::HttpMethod::Post; break;
-        case 2: req.method = http::HttpMethod::Put; break;
-        case 3: req.method = http::HttpMethod::Delete; break;
-        case 4: req.method = http::HttpMethod::Patch; break;
-        case 5: req.method = http::HttpMethod::Head; break;
-        default: req.method = http::HttpMethod::Get; break;
+    if (m_taUrl && lv_obj_is_valid(m_taUrl)) {
+        req.url = lv_textarea_get_text(m_taUrl);
     }
-
-    // 2. Extraer cabeceras configuradas
+    if (m_dropdownMethod && lv_obj_is_valid(m_dropdownMethod)) {
+        uint16_t sel = lv_dropdown_get_selected(m_dropdownMethod);
+        if (sel <= 5) {
+            req.method = static_cast<http::HttpMethod>(sel);
+        }
+    }
     for (const auto& row : m_headerRows) {
-        if (!row.taKey || !lv_obj_is_valid(row.taKey) || !row.taVal || !lv_obj_is_valid(row.taVal)) continue;
+        if (!row.taKey || !lv_obj_is_valid(row.taKey) ||
+            !row.taVal || !lv_obj_is_valid(row.taVal)) {
+            continue;
+        }
         std::string k = lv_textarea_get_text(row.taKey);
         std::string v = lv_textarea_get_text(row.taVal);
         if (!k.empty()) {
             req.headers.push_back({k, v});
         }
     }
-
-    // 3. Extraer cuerpo de la petición
-    if (m_taBody) {
+    if (m_taBody && lv_obj_is_valid(m_taBody)) {
         req.body = lv_textarea_get_text(m_taBody);
     }
+    return req;
+}
 
-    // 4. Actualizar UI a estado ocupado
-    if (m_lblSend) lv_label_set_text(m_lblSend, "...");
-    if (m_btnSend) lv_obj_set_style_bg_color(m_btnSend, lv_color_hex(kColGray), 0);
-
-    // Cambiar a la pestaña Response para mostrar el progreso
-    if (m_tabView) {
-        lv_tabview_set_active(m_tabView, 2, LV_ANIM_OFF);
+void RestProberView::loadRequestIntoUi(const http::HttpRequest& req, bool autoSend) {
+    using namespace restprober;
+    if (m_taUrl && lv_obj_is_valid(m_taUrl)) {
+        lv_textarea_set_text(m_taUrl, req.url.c_str());
     }
-    if (m_taResponseBody) {
+    if (m_dropdownMethod && lv_obj_is_valid(m_dropdownMethod)) {
+        uint16_t idx = static_cast<uint16_t>(req.method);
+        lv_dropdown_set_selected(m_dropdownMethod, idx);
+        uint32_t col = getMethodColor(req.method);
+        lv_obj_set_style_text_color(m_dropdownMethod, lv_color_hex(col), 0);
+        lv_obj_set_style_border_color(m_dropdownMethod, lv_color_hex(col), 0);
+    }
+
+    clearHeaders();
+    for (const auto& h : req.headers) {
+        addHeaderRow(h.key, h.value);
+    }
+    if (m_taBody && lv_obj_is_valid(m_taBody)) {
+        lv_textarea_set_text(m_taBody, req.body.c_str());
+    }
+
+    if (req.timeoutMs > 0) {
+        m_timeoutMs = req.timeoutMs;
+        updateTimeoutButtons();
+    }
+    m_tlsInsecure = req.insecure;
+    if (m_swTlsInsecure && lv_obj_is_valid(m_swTlsInsecure)) {
+        if (m_tlsInsecure) lv_obj_add_state(m_swTlsInsecure, LV_STATE_CHECKED);
+        else lv_obj_remove_state(m_swTlsInsecure, LV_STATE_CHECKED);
+    }
+
+    updateTabLabels();
+
+    if (autoSend) {
+        sendRequest();
+    } else {
+        UIManager::showToast("Peticion cargada");
+    }
+}
+
+void RestProberView::sendRequest() {
+    UIManager::closeKeyboard();
+
+    http::HttpRequest req = buildRequestFromUi();
+    if (req.url.empty() || req.url == "http://" || req.url == "https://") {
+        UIManager::showToast("Ingresa una URL valida");
+        return;
+    }
+
+    setSendBusy(true);
+    switchMainTab(1); // Mostrar panel Respuesta
+
+    if (m_taResponseBody && lv_obj_is_valid(m_taResponseBody)) {
         lv_textarea_set_text(m_taResponseBody, "Enviando peticion HTTP...");
     }
 
     bool started = cbdos::network::RestProberService::getInstance().sendRequestAsync(
-        req, [this](const http::HttpResponse& resp) {
-            // Callback invocado al terminar en Core 0.
-            // Para LVGL seguro, programamos en el bucle principal vía lv_async_call
+        req, [](const http::HttpResponse& resp) {
             auto* pResp = new http::HttpResponse(resp);
             lv_async_call([](void* data) {
                 auto* r = static_cast<http::HttpResponse*>(data);
@@ -168,9 +322,8 @@ void RestProberView::sendRequest() {
         });
 
     if (!started) {
-        if (m_lblSend) lv_label_set_text(m_lblSend, "SEND 🚀");
-        if (m_btnSend) lv_obj_set_style_bg_color(m_btnSend, lv_color_hex(0x00F5D4), 0);
-        UIManager::showToast("Fallo al iniciar peticion (sin red o en curso)");
+        auto lastErr = cbdos::network::RestProberService::getInstance().getLastResponse();
+        renderResponse(lastErr);
     }
 }
 
