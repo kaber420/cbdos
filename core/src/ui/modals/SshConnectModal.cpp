@@ -1,5 +1,5 @@
 #include "SshConnectModal.hpp"
-#include "../../themes/DefaultTheme.h"
+#include "../themes/DefaultTheme.h"
 #include "../UIManager.hpp"
 #include "cbdos/network.hpp"
 #include "cbdos/display.hpp"
