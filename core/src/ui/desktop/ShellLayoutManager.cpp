@@ -1,5 +1,5 @@
 #include "ShellLayoutManager.hpp"
-#include "../lua/cJSON.h"
+#include "cJSON.h"
 #include "cbdos/storage.hpp"
 #include "cbdos/system.hpp"
 #include <algorithm>

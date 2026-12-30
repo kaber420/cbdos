@@ -1,5 +1,5 @@
 #include "cbdos/audio.hpp"
-#include "../audio/AudioPlayer.hpp"
+#include "AudioPlayer.hpp"
 #include "cbdos/log.hpp"
 
 namespace cbdos {

@@ -1,7 +1,7 @@
 #include "WifiStrikeView.hpp"
 #include "../UIManager.hpp"
-#include "../../security/WifiShieldService.hpp"
-#include "../../security/WifiStrikeService.hpp"
+#include "WifiShieldService.hpp"
+#include "WifiStrikeService.hpp"
 
 #include <algorithm>
 #include <cstdio>

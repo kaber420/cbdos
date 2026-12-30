@@ -1,11 +1,5 @@
 #pragma once
 
-extern "C" {
-#include "lua.h"
-#include "lualib.h"
-#include "lauxlib.h"
-}
-
 #include <cstdint>
 
 struct lua_State;
@@ -19,5 +13,4 @@ public:
     static void resumeUI();
     static bool isUIPaused();
     static bool checkAndClearNeedsRefresh();
-
 };

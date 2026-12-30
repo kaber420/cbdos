@@ -14,7 +14,7 @@
 #include "cbdos/language.hpp"
 #include "cbdos/ble.hpp"
 #include "cbdos/ble_transmitter.hpp"
-#include "../../security/BleShieldService.hpp"
+#include "BleShieldService.hpp"
 #include "../modals/LockPinModal.hpp"
 #include <cstdio>
 

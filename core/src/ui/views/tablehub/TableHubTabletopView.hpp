@@ -1,5 +1,5 @@
 #pragma once
-#include "../BaseView.hpp"
+#include "BaseView.hpp"
 
 namespace cbdos {
 namespace ui {

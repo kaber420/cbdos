@@ -12,9 +12,9 @@
 #include "cbdos/ducky.hpp"
 #include "cbdos/ssh.hpp"
 #include "cbdos/lan_recon.hpp"
-#include "../../network/LanScannerService.hpp"
-#include "../../UIManager.hpp"
-#include "../../themes/DefaultTheme.h"
+#include "LanScannerService.hpp"
+#include "UIManager.hpp"
+#include "themes/DefaultTheme.h"
 
 #include <cstdio>
 #include <cstring>

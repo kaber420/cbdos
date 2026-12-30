@@ -1,7 +1,7 @@
 #include "cbdos/airos_client.hpp"
 #include "cbdos/http.hpp"
 #include "cbdos/network.hpp"
-#include "../lua/cJSON.h"
+#include "cJSON.h"
 #include <cstdio>
 #include <cstring>
 #include <cmath>

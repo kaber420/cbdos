@@ -3,7 +3,7 @@
 #include "TouchHAL.h"
 #include "hal_usb_hid_host_p4.hpp"
 #include "cbdos/ui.hpp"
-#include "../../core/src/lua/LuaBridge.hpp"
+#include "cbdos/lua_bridge.hpp"
 #include "misc/cache/instance/lv_image_cache.h"
 #include <esp_log.h>
 #include <esp_heap_caps.h>

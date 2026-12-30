@@ -1,7 +1,7 @@
 #include "cbdos/hid.hpp"
 #include "cbdos/system.hpp"
 #include "cbdos/usb_manager.hpp"
-#include "security/kerberos/KerberosManager.hpp"
+#include "KerberosManager.hpp"
 #include <Arduino.h>
 
 #if defined(CONFIG_TINYUSB_ENABLED) || defined(ARDUINO_USB_MODE)

@@ -2,8 +2,8 @@
 #include "RestProberCommon.hpp"
 #include "../../UIManager.hpp"
 #include "../../themes/DefaultTheme.h"
-#include "../../../network/RestProberService.hpp"
-#include "../../../network/CollectionImporter.hpp"
+#include "RestProberService.hpp"
+#include "CollectionImporter.hpp"
 #include "cbdos/storage.hpp"
 
 #include <cstdio>

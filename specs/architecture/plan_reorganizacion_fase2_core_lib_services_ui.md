@@ -3,7 +3,7 @@
 **Parte de:** [plan_maestro_reorganizacion_os_cbdos.md](./plan_maestro_reorganizacion_os_cbdos.md)  
 **Fecha:** 2026-12-29  
 **Riesgo:** Medio (rutas de include y build systems en `core/` y `bsp/`)  
-**Estado:** Pendiente de aprobación (ejecutar tras cerrar Fase 1)
+**Estado:** Completada y verificada (ESP32-P4, ESP32-P4 v3 + flash JC1060P470, ESP32-S3)
 
 ---
 

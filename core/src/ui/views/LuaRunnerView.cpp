@@ -1,6 +1,6 @@
 #include "LuaRunnerView.hpp"
 #include "TextEditorView.hpp"
-#include "../../lua/LuaRunner.hpp"
+#include "LuaRunner.hpp"
 #include "cbdos/storage.hpp"
 #include "cbdos/display.hpp"
 #include "../UIManager.hpp"

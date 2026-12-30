@@ -1,5 +1,5 @@
 #include "DashboardView.hpp"
-#include "../ShellLayoutManager.hpp"
+#include "ShellLayoutManager.hpp"
 #include "../UiMetrics.hpp"
 #include "../AppRegistry.hpp"
 #include "../UIManager.hpp"

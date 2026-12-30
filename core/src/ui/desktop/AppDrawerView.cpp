@@ -1,5 +1,5 @@
 #include "AppDrawerView.hpp"
-#include "../ShellLayoutManager.hpp"
+#include "ShellLayoutManager.hpp"
 #include "../UiMetrics.hpp"
 #include "../UIManager.hpp"
 #include "../themes/DefaultTheme.h"

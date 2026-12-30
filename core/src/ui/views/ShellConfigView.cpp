@@ -1,5 +1,5 @@
 #include "ShellConfigView.hpp"
-#include "../ShellLayoutManager.hpp"
+#include "ShellLayoutManager.hpp"
 #include "../AppRegistry.hpp"
 #include "../UIManager.hpp"
 #include "../UiMetrics.hpp"

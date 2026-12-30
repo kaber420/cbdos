@@ -21,7 +21,7 @@
 #if CBDOS_FEATURE_PICOTTS
 #include "PicoTTSService.hpp"
 #endif
-#include "../../core/src/lua/LuaBridge.hpp"
+#include "cbdos/lua_bridge.hpp"
 #include <Arduino.h>
 #include <USB.h>
 #include <USBCDC.h>

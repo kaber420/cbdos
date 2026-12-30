@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../BaseView.hpp"
+#include "BaseView.hpp"
 #include "OmniwispCommon.hpp"
 #include "OmniwispMainView.hpp"
 #include "OmniwispDiscoveryView.hpp"

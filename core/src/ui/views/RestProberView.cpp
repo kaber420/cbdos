@@ -2,7 +2,7 @@
 #include "restprober/RestProberCommon.hpp"
 #include "../UIManager.hpp"
 #include "../themes/DefaultTheme.h"
-#include "../../network/RestProberService.hpp"
+#include "RestProberService.hpp"
 
 #include <cstdio>
 

@@ -1,6 +1,6 @@
 #include "WifiShieldView.hpp"
 #include "../UIManager.hpp"
-#include "../../security/WifiShieldService.hpp"
+#include "WifiShieldService.hpp"
 #include <cstdio>
 
 namespace cbdos {

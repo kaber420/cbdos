@@ -10,8 +10,8 @@
 #include <vector>
 
 extern "C" {
-#include "picotts/lib/picoapi.h"
-#include "picotts/esp_picorsrc.h"
+#include "picoapi.h"
+#include "esp_picorsrc.h"
 }
 
 #define CBDOS_LOGE(tag, format, ...) CBD_LOG_E(tag, format, ##__VA_ARGS__)

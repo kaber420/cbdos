@@ -1,5 +1,5 @@
 #include "WallpaperManager.h"
-#include "components/AnimatedWallpaper.hpp"
+#include "../components/AnimatedWallpaper.hpp"
 #include "cbdos/memory.hpp"
 #include "cbdos/log.hpp"
 #include "cbdos/persistence.hpp"

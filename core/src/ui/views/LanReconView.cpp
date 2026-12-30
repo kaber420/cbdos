@@ -6,7 +6,7 @@
 #include "../themes/DefaultTheme.h"
 #include "TerminalView.hpp"
 #include "RestProberView.hpp"
-#include "../../network/LanScannerService.hpp"
+#include "LanScannerService.hpp"
 #include "cbdos/lan_recon.hpp"
 #include "cbdos/neighbor_discovery.hpp"
 

@@ -10,9 +10,9 @@
 #include "cbdos/input.hpp"
 #include "cbdos/ble.hpp"
 #include "cbdos/ble_transmitter.hpp"
-#include "../../security/BleShieldService.hpp"
+#include "BleShieldService.hpp"
 #include "cbdos_build_profile.h"
-#include "../views/BaseView.hpp"
+#include "../desktop/BaseView.hpp"
 #include <cstdio>
 #include <cstring>
 #include <ctime>

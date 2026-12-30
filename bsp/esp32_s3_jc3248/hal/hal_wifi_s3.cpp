@@ -2,7 +2,7 @@
 #include <WiFi.h>
 #include <atomic>
 #include "esp_wifi.h"
-#include "security/WifiShieldService.hpp"
+#include "WifiShieldService.hpp"
 #include "cbdos/system.hpp"
 
 namespace cbdos {

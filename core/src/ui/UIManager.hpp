@@ -3,7 +3,7 @@
 #include "ThemeEngine.hpp"
 #include "components/HeaderBar.hpp"
 #include "components/QuickSettingsPanel.hpp"
-#include "views/BaseView.hpp"
+#include "desktop/BaseView.hpp"
 #include <memory>
 #include <vector>
 #include <functional>

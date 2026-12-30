@@ -1,7 +1,7 @@
 #include "LuappView.hpp"
 #include "../UIManager.hpp"
 #include "../themes/DefaultTheme.h"
-#include "../../lua/LuaBridge.hpp"
+#include "cbdos/lua_bridge.hpp"
 #include "cbdos/storage.hpp"
 #include "cbdos/system.hpp"
 

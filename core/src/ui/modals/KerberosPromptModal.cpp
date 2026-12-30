@@ -1,7 +1,7 @@
 #include "KerberosPromptModal.hpp"
 #include "../UiMetrics.hpp"
 #include "../themes/DefaultTheme.h"
-#include "../../security/kerberos/KerberosManager.hpp"
+#include "KerberosManager.hpp"
 #include <cstdio>
 
 namespace cbdos {

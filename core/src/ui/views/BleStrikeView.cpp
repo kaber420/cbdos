@@ -6,7 +6,7 @@
 #include "cbdos/ble.hpp"
 #include "cbdos/ble_payloads.hpp"
 #include "cbdos/ble_transmitter.hpp"
-#include "../../security/BleShieldService.hpp"
+#include "BleShieldService.hpp"
 
 namespace cbdos {
 namespace ui {

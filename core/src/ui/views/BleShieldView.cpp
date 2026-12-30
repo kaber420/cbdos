@@ -1,6 +1,6 @@
 #include "BleShieldView.hpp"
 #include "../UIManager.hpp"
-#include "../../security/BleShieldService.hpp"
+#include "BleShieldService.hpp"
 #include "cbdos/ble.hpp"
 #include "cbdos/ble_transmitter.hpp"
 #include <cstdio>

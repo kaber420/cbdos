@@ -1,7 +1,7 @@
 #include "WallpaperConfigView.hpp"
 #include "../UIManager.hpp"
 #include "../themes/DefaultTheme.h"
-#include "../WallpaperManager.h"
+#include "WallpaperManager.h"
 #include <cstdio>
 #include <cstring>
 #include <vector>

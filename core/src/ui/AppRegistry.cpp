@@ -21,7 +21,7 @@
 #include "../kvm/KvmClientView.hpp"
 #endif
 #include "../apps/kerberos/KerberosView.hpp"
-#include "../lua/LuappManager.hpp"
+#include "LuappManager.hpp"
 
 #if CBDOS_FEATURE_MULTIMEDIA
 #include "views/music/MusicPlayerView.hpp"

@@ -2,7 +2,7 @@
 #include "modals/KerberosPromptModal.hpp"
 #include "AppRegistry.hpp"
 #include "ShellLayoutManager.hpp"
-#include "views/AppDrawerView.hpp"
+#include "desktop/AppDrawerView.hpp"
 #include "cbdos/language.hpp"
 #include "UiMetrics.hpp"
 #include "WallpaperManager.h"
@@ -14,13 +14,13 @@
 #include "cbdos/input.hpp"
 #include "cbdos/config_manager.hpp"
 #include "PowerManager.hpp"
-#include "../../lua/LuaBridge.hpp"
+#include "cbdos/lua_bridge.hpp"
 #include "cbdos_build_profile.h"
 #include <utility>
 #include <vector>
 
 #if CBDOS_FEATURE_DASHBOARD
-#include "views/DashboardView.hpp"
+#include "desktop/DashboardView.hpp"
 #endif
 
 #if defined(CONFIG_CBDOS_PRODUCT_TABLEHUB) || CBDOS_DEFAULT_VIEW == CBDOS_VIEW_TABLEHUB_KDS || CBDOS_DEFAULT_VIEW == CBDOS_VIEW_TABLEHUB_TABLETOP

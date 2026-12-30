@@ -15,7 +15,7 @@
 
 #include "cbdos/ble.hpp"
 #include "cbdos/system.hpp"
-#include "security/BleShieldService.hpp"
+#include "BleShieldService.hpp"
 
 namespace cbdos {
 namespace bsp {

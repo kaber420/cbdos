@@ -3,9 +3,9 @@
 #include "BaseView.hpp"
 #include <string>
 #include <vector>
-#include "../../tlv/mesh_header.hpp"
-#include "../../tlv/tlv_dictionary.hpp"
-#include "../../tlv/tlv_parser.hpp"
+#include "mesh_header.hpp"
+#include "tlv_dictionary.hpp"
+#include "tlv_parser.hpp"
 #include "cbdos/rtos.hpp"
 
 namespace cbdos {

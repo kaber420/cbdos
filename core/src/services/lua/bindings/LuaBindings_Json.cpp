@@ -1,5 +1,5 @@
 #include "LuaBridge_Internal.hpp"
-#include "../cJSON.h"
+#include "cJSON.h"
 #include "cbdos/memory.hpp"
 #include <string>
 #include <vector>

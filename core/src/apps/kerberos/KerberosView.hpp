@@ -1,8 +1,8 @@
 #pragma once
 
-#include "views/BaseView.hpp"
-#include "../../security/kerberos/KerberosManager.hpp"
-#include "../../security/kerberos/TotpManager.hpp"
+#include "desktop/BaseView.hpp"
+#include "KerberosManager.hpp"
+#include "TotpManager.hpp"
 #include <ctime>
 #include <lvgl.h>
 #include <vector>
