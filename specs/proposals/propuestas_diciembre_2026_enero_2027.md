@@ -28,6 +28,10 @@ El objetivo no es solo añadir una campana de notificaciones, sino **centralizar
 3. **Modales interactivos de sistema (ej. FIDO2 / Kerberos)**
    - Arbitraje por prioridad/cola para confirmaciones críticas que requieren respuesta del usuario (autorización FIDO2, alertas/prompts de Kerberos, permisos sensibles).
    - Garantiza un único punto de control para bloqueo de entrada, foco de teclado y restauración de la vista activa al cerrar.
+4. **Gestor de Permisos por Capacidad y evolución `Settings` → `Control Panel`**
+   - Permisos por capacidad lógica (`CAMERA`, `MICROPHONE`, `HID`, `RED`, `JP1`) evaluados en la entrada de servicios/bindings (especialmente para `.luapp`), **separados** del arbitraje de buses físicos en el HAL (`I2cMasterBus`, `BackpackManager`, CDT `jp1_allowed`).
+   - Indicador activo de privacidad en `HeaderBar` mientras cámara o micrófono estén en uso real.
+   - Panel de gestión/revocación de permisos por app (y posible *kill-switch* global de cámara/micrófono por software) integrado en `apps/settings/`, evolucionando/renombrando `Settings` a **Control Panel** en lugar de duplicar otra app.
 
 ---
 
@@ -45,6 +49,18 @@ El objetivo no es solo añadir una campana de notificaciones, sino **centralizar
    - API tipo `acquireWakeLock(id)` / `releaseWakeLock(id)` (conjunto activo) para que operaciones como escaneo Wi-Fi/BLE, terminal SSH, descarga o reproducción de audio impidan que el sistema atenúe o apague la pantalla a mitad de uso, sin tocar el timeout global del usuario.
 4. *(Opcional)* **Separación de `userBrightness` vs override de energía**
    - Evitar que `Dimmed` / `ScreenOff` pisen el brillo real del usuario si algún módulo consulta `getBrightness()` o persiste configuración durante el reposo.
+5. **(Prioridad Alta) Task Manager FreeRTOS + Gestor Cooperativo de Daemons (`ServiceManager`)**
+   - **Monitor FreeRTOS (solo lectura):** usar `uxTaskGetSystemState()` (`CONFIG_FREERTOS_USE_TRACE_FACILITY`, `CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS`) para mostrar nombre de tarea, Core (0/1), prioridad, estado, % CPU y stack libre mínimo (*high-water mark*), junto con RAM interna vs PSRAM (`heap_caps_get_free_size` / `largest_free_block`). Prohibido usar `vTaskDelete()` arbitrario sobre tareas del sistema/kernel.
+   - **Gestor de Daemons (`ServiceManager` + `IService`):** registro central de los servicios de fondo de CBDos (`BleShieldService`, `WifiShieldService`, `NeighborDiscoveryService`, `MeshEngine`, `PicoTTSService`, etc.) con `name()`, `isRunning()`, `start()` y `stop()`/`shutdown()` para iniciarlos/detenerlos de forma limpia y segura desde el Task Manager o `Control Panel`.
+6. **LP-Core Supervisor en ESP32-P4 (Watchdog inteligente, Panic Log, Alivio de Sobrecarga y Wake Cron)**
+   - **Bloque compartido en LP-SRAM (32 KB):** los HP-Cores actualizan *heartbeat* y tiempo de frame de LVGL, RAM interna libre (`largestFreeBlock`), `lastAppId`, último *breadcrumb* y máscara de servicios activos. Comunicación bidireccional por IRQ y *ring buffer* en LP-SRAM (el LP-Core no accede a PSRAM; los HP-Cores drenan los datos hacia PSRAM/SD/LVGL).
+   - **Alivio progresivo de sobrecarga en 3 niveles (LP-Core árbitro + `ServiceManager` ejecutor):**
+     - **Nivel 1 (`PRESSURE_WARN`):** si los frames de LVGL se alargan o baja la RAM interna, el LP-Core envía IRQ suave → el HP-Core pausa animaciones de fondo y baja el refresco de vistas secundarias.
+     - **Nivel 2 (`PRESSURE_CRITICAL`):** si persiste la presión, envía IRQ crítica → `ServiceManager` detiene limpiamente daemons no esenciales (escáneres pasivos, discovery, TTS) para recuperar RAM/CPU antes de OOM/crash y notifica al usuario.
+     - **Nivel 3 (`HP_HANG`):** si el HP-Core no responde a las IRQs, guarda el *panic log* en LP-SRAM y ejecuta reset limpio. Al arrancar, CBDos vuelca el *panic log* a la SD y puede restaurar la última app con guardia **anti-bootloop** (si crashea 2 veces seguidas).
+   - **Wake Cron / Scheduler de bajo consumo:** tabla ligera de tareas programadas que corre durante *Light/Deep Sleep* para despertar el P4 solo cuando toca ejecutar una acción (alineado con [proposal_lightweight_cron_short_id_launcher.md](file:///home/kaber420/Documentos/proyectos/cbdos/specs/proposals/proposal_lightweight_cron_short_id_launcher.md)).
+   - **Micro-worker de E/S lenta:** muestreo de batería (`bat_adc`), botones físicos y escucha en `LP-UART` / `LP-I2C` sin cargar a FreeRTOS/LVGL.
+   - *Matiz técnico:* el LP-Core no puede matar tareas ni reiniciar aisladamente LVGL/servicios dentro de FreeRTOS si un HP-Core quedó bloqueado en un mutex; en tiempo real coordina recortes vía IRQ con `ServiceManager`, y ante cuelgue total aplica reset limpio preservando el contexto en LP-SRAM.
 
 ---
 
