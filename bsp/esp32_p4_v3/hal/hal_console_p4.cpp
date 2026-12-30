@@ -1,4 +1,5 @@
 #include "hal_console_p4.hpp"
+#include "cbdos_device_tree.h"
 #include "cbdos/system_cli.hpp"
 #include "cbdos/system.hpp"
 #include "cbdos/ducky.hpp"
@@ -283,7 +284,7 @@ static void serial_console_task(void* arg) {
     };
     usb_serial_jtag_driver_install(&usb_s_cfg);
 
-    cbdos::cli::setBoardId("jc4880p443");
+    cbdos::cli::setBoardId(cbdos::board::BOARD_ID);
     cbdos::cli::init();
 
     // Registrar comandos específicos del hardware del P4

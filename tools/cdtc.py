@@ -14,6 +14,7 @@ def main():
         data = json.load(f)
         
     board_name = data.get("board", "Unknown")
+    board_id = data.get("board_id", os.path.splitext(os.path.basename(input_file))[0])
     version = data.get("version", "Unknown")
     soc = data.get("soc", "unknown")
     silicon_rev = data.get("silicon_rev", "unknown")
@@ -218,6 +219,7 @@ namespace cbdos {{
 namespace board {{
 
 // 0. Informacion General de Placa
+constexpr const char* BOARD_ID = "{board_id}";
 constexpr const char* BOARD_NAME = "{board_name}";
 constexpr const char* BOARD_VERSION = "{version}";
 constexpr const char* SOC_TYPE = "{soc}";

@@ -1,5 +1,6 @@
 #include "cbdos/system.hpp"
 #include "cbdos/board_identity.hpp"
+#include "cbdos_device_tree.h"
 #include "cbdos/system_cli.hpp"
 #include "cbdos/display.hpp"
 #include "cbdos/input.hpp"
@@ -105,7 +106,7 @@ void setup() {
     // Identidad v1 para el flasheador web (banner + comando CBDOS:VERSION?).
     Serial.println(cbdos::board_identity::bannerFor(
         *cbdos::board_identity::findBoard("jc3248w535")).c_str());
-    cbdos::cli::setBoardId("jc3248w535");
+    cbdos::cli::setBoardId(cbdos::board::BOARD_ID);
     cbdos::cli::init();
     cbdos::system::log(cbdos::system::LogLevel::Info, TAG, "=== Iniciando CyBerDeck OS (CBDos v%s) [Target: ESP32-S3] ===", cbdos::board_identity::version());
     

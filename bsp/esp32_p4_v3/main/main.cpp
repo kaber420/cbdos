@@ -58,7 +58,7 @@ extern "C" void app_main(void) {
     // + responder "CBDOS:VERSION?" si algún día se cablea el RX CDC al CLI.
     cbdos::system::log(cbdos::system::LogLevel::Info, TAG,
                        "CBDOS:BOARD=%s SOC=%s SILICON=%s VER=%s",
-                       cbdos::board::BOARD_NAME, cbdos::board::SOC_TYPE, cbdos::board::SILICON_REV,
+                       cbdos::board::BOARD_ID, cbdos::board::SOC_TYPE, cbdos::board::SILICON_REV,
                        cbdos::board_identity::version());
     cbdos::system::log(cbdos::system::LogLevel::Info, TAG, "=== Iniciando CyBerDeck OS (CBDos v%s) ===", cbdos::board_identity::version());
     cbdos::system::log(cbdos::system::LogLevel::Info, TAG, "Soporte Flasheador Coprocesador C6: %s", 
