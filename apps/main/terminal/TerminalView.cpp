@@ -7,7 +7,7 @@
 #include <cstdio>
 #include <cstring>
 #include <algorithm>
-#include "cbdos/language.hpp"
+#include "lang.hpp"
 
 namespace cbdos {
 namespace ui {
@@ -176,7 +176,7 @@ void TerminalView::onDestroy() {
 void TerminalView::onShow() {
     BaseView::onShow();
     HeaderBar& hb = UIManager::getInstance().getHeaderBar();
-    hb.setTitle(cbdos::lang::tr(cbdos::lang::StrId::STR_TERM_TITLE));
+    hb.setTitle(cbdos::apps::terminal::lang::tr(cbdos::apps::terminal::lang::Key::TERM_TITLE));
     hb.showWifi(m_activeStream == &m_sshStream);
     if (m_pollTimer) lv_timer_resume(m_pollTimer);
 }
@@ -198,11 +198,11 @@ void TerminalView::createModeSelector(lv_obj_t* parent) {
     DefaultTheme::disableScroll(m_modeRow);
 
     lv_obj_t* lbl = lv_label_create(m_modeRow);
-    lv_label_set_text(lbl, cbdos::lang::tr(cbdos::lang::StrId::STR_TERM_MODE));
+    lv_label_set_text(lbl, cbdos::apps::terminal::lang::tr(cbdos::apps::terminal::lang::Key::TERM_MODE));
     lv_obj_set_style_text_font(lbl, &lv_font_montserrat_12, 0);
 
     m_ddMode = lv_dropdown_create(m_modeRow);
-    lv_dropdown_set_options(m_ddMode, cbdos::lang::tr(cbdos::lang::StrId::STR_TERM_MODE_UART));
+    lv_dropdown_set_options(m_ddMode, cbdos::apps::terminal::lang::tr(cbdos::apps::terminal::lang::Key::TERM_MODE_UART));
     lv_dropdown_set_selected(m_ddMode, 0);
     lv_obj_set_flex_grow(m_ddMode, 1);
     lv_obj_set_style_max_width(m_ddMode, 260, 0);

@@ -1,5 +1,5 @@
 #include "FileManagerView.hpp"
-#include "FileManagerLanguage.hpp"
+#include "lang.hpp"
 #include "AppRegistry.hpp"
 #include "UIManager.hpp"
 #include "UiMetrics.hpp"

@@ -9,6 +9,7 @@ namespace files {
 namespace lang {
 
 enum class Str : uint16_t {
+    APP_TITLE,          // "Archivos" / "Files"
     TITLE,              // "Explorador" / "File Explorer"
     TAB_SD,             // "MicroSD" / "MicroSD"
     TAB_FLASH,          // "Flash Interna" / "Internal Flash"
@@ -50,6 +51,7 @@ inline const char* tr(Str id) {
 
     if (isEn) {
         switch (id) {
+            case Str::APP_TITLE:    return "Files";
             case Str::TITLE:        return "File Explorer";
             case Str::TAB_SD:             return "MicroSD";
             case Str::TAB_FLASH:          return "Internal Flash";
@@ -89,6 +91,7 @@ inline const char* tr(Str id) {
 
     // Default / Spanish (sin acentos para compatibilidad con montserrat)
     switch (id) {
+        case Str::APP_TITLE:    return "Archivos";
         case Str::TITLE:        return "Explorador";
         case Str::TAB_SD:             return "MicroSD";
         case Str::TAB_FLASH:          return "Flash Interna";

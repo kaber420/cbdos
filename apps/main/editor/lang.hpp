@@ -9,6 +9,7 @@ namespace editor {
 namespace lang {
 
 enum class Str : uint16_t {
+    APP_TITLE,      // "Editor"
     TITLE,          // "Editor"
     SAVE_AS,        // "Guardar Archivo Como..." / "Save File As..."
     FLASH,          // "Flash Interna" / "Internal Flash"
@@ -25,6 +26,7 @@ inline const char* tr(Str id) {
 
     if (isEn) {
         switch (id) {
+            case Str::APP_TITLE:return "Editor";
             case Str::TITLE:    return "Editor";
             case Str::SAVE_AS:  return "Save File As...";
             case Str::FLASH:    return "Internal Flash";
@@ -39,6 +41,7 @@ inline const char* tr(Str id) {
 
     // Default / Spanish (sin acentos para montserrat)
     switch (id) {
+        case Str::APP_TITLE:return "Editor";
         case Str::TITLE:    return "Editor";
         case Str::SAVE_AS:  return "Guardar Archivo Como...";
         case Str::FLASH:    return "Flash Interna";

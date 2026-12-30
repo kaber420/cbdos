@@ -186,8 +186,8 @@ Cumpliendo la regla global **Zero Trust** del usuario:
 | **Fase 1** | [plan_reorganizacion_fase1_raiz_bsp_tools_extras.md](./plan_reorganizacion_fase1_raiz_bsp_tools_extras.md) | Limpieza de builds huérfanos en raíz, `bsp/boards`, `bsp/panels`, unificación en `tools/`, creación de `extras/` y `apps/external/` | Bajo | Completada |
 | **Fase 2** | [plan_reorganizacion_fase2_core_lib_services_ui.md](./plan_reorganizacion_fase2_core_lib_services_ui.md) | Extracción de librerías C a `core/lib/`, ordenamiento de `core/src/services/` y `core/src/ui/desktop/` | Medio | Completada |
 | **Fase 3** | [plan_reorganizacion_fase3_infraestructura_apps_y_settings.md](./plan_reorganizacion_fase3_infraestructura_apps_y_settings.md) | `AppRegistry::open()`, componente `apps/` dual-target y migración de `settings/`, `system/`, `debug/` | Medio-Alto | Completada |
-| **Fase 4** | [plan_reorganizacion_fase4_apps_principales.md](./plan_reorganizacion_fase4_apps_principales.md) | Migración de las 22 apps principales a `apps/main/` (dividida en **4A** y **4B**) | Medio-Alto | Pendiente |
-| **Fase 5** | [plan_reorganizacion_fase5_i18n_iconos_autoregistro.md](./plan_reorganizacion_fase5_i18n_iconos_autoregistro.md) | `lang.hpp` autónomos + tombstones TLV, iconos junto a cada app y auto-registro `tools/gen_apps.py` | Medio | Pendiente |
+| **Fase 4** | [plan_reorganizacion_fase4_apps_principales.md](./plan_reorganizacion_fase4_apps_principales.md) | Migración de las 22 apps principales a `apps/main/` (dividida en **4A** y **4B**) | Medio-Alto | Completada |
+| **Fase 5** | [plan_reorganizacion_fase5_i18n_iconos_autoregistro.md](./plan_reorganizacion_fase5_i18n_iconos_autoregistro.md) | `lang.hpp` autónomos + tombstones TLV, iconos junto a cada app y auto-registro `tools/gen_apps.py` | Medio | Completada |
 
 ---
 

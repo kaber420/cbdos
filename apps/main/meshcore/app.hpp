@@ -3,23 +3,21 @@
 #include "AppRegistry.hpp"
 #include "UIManager.hpp"
 #include "MeshCoreView.hpp"
-#include "cbdos/language.hpp"
+#include "lang.hpp"
 
 namespace cbdos {
 namespace apps {
 namespace meshcore {
 
 inline void registerApp(cbdos::ui::AppRegistry& registry) {
-    using cbdos::lang::tr;
-    using cbdos::lang::StrId;
-    using cbdos::ui::AppOrigin;
+            using cbdos::ui::AppOrigin;
     using cbdos::ui::IconType;
     using cbdos::ui::UIManager;
     using cbdos::ui::MeshCoreView;
 
     registry.registerApp({
         "meshcore",
-        tr(StrId::STR_APP_MESHCORE),
+        cbdos::apps::meshcore::lang::tr(cbdos::apps::meshcore::lang::Key::APP_MESHCORE),
         AppOrigin::SYSTEM_NATIVE,
         { IconType::LVGL_SYMBOL, "", LV_SYMBOL_WIFI },
         0x00E5FF,

@@ -1,19 +1,19 @@
 #pragma once
 
 #include "AppRegistry.hpp"
+#include "assets/SystemIcons.hpp"
+#include "icon.hpp"
 #include "UIManager.hpp"
 #include "LuaRunnerView.hpp"
 #include "LuappView.hpp"
-#include "cbdos/language.hpp"
+#include "lang.hpp"
 
 namespace cbdos {
 namespace apps {
 namespace lua_runner {
 
 inline void registerApp(cbdos::ui::AppRegistry& registry) {
-    using cbdos::lang::tr;
-    using cbdos::lang::StrId;
-    using cbdos::ui::AppDescriptor;
+            using cbdos::ui::AppDescriptor;
     using cbdos::ui::AppOrigin;
     using cbdos::ui::IconType;
     using cbdos::ui::UIManager;
@@ -30,7 +30,7 @@ inline void registerApp(cbdos::ui::AppRegistry& registry) {
 
     AppDescriptor desc;
     desc.id = "lua";
-    desc.title = tr(StrId::STR_APP_LUA);
+    desc.title = cbdos::apps::lua_runner::lang::tr(cbdos::apps::lua_runner::lang::Key::APP_LUA);
     desc.origin = AppOrigin::SYSTEM_NATIVE;
     desc.icon = { IconType::SYSTEM_BUILTIN, "lua", LV_SYMBOL_EDIT };
     desc.accentColor = 0x4361EE;
@@ -42,6 +42,7 @@ inline void registerApp(cbdos::ui::AppRegistry& registry) {
         UIManager::getInstance().pushView(std::make_shared<LuaRunnerView>(path));
     };
     desc.handledExtensions = { ".lua" };
+    cbdos::ui::SystemIcons::registerIcon("lua", iconData());
     registry.registerApp(desc);
 }
 

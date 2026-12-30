@@ -1,18 +1,18 @@
 #pragma once
 
 #include "AppRegistry.hpp"
+#include "assets/SystemIcons.hpp"
+#include "icon.hpp"
 #include "UIManager.hpp"
 #include "UtilitiesView.hpp"
-#include "cbdos/language.hpp"
+#include "lang.hpp"
 
 namespace cbdos {
 namespace apps {
 namespace utilities {
 
 inline void registerApp(cbdos::ui::AppRegistry& registry) {
-    using cbdos::lang::tr;
-    using cbdos::lang::StrId;
-    using cbdos::ui::AppDescriptor;
+            using cbdos::ui::AppDescriptor;
     using cbdos::ui::AppOrigin;
     using cbdos::ui::IconType;
     using cbdos::ui::UIManager;
@@ -20,7 +20,7 @@ inline void registerApp(cbdos::ui::AppRegistry& registry) {
 
     AppDescriptor desc;
     desc.id = "utilities";
-    desc.title = tr(StrId::STR_APP_UTILITIES);
+    desc.title = cbdos::apps::utilities::lang::tr(cbdos::apps::utilities::lang::Key::APP_UTILITIES);
     desc.origin = AppOrigin::SYSTEM_NATIVE;
     desc.icon = { IconType::SYSTEM_BUILTIN, "utilities", LV_SYMBOL_SETTINGS };
     desc.accentColor = 0x7209B7;
@@ -28,6 +28,7 @@ inline void registerApp(cbdos::ui::AppRegistry& registry) {
     desc.launchAction = []() {
         UIManager::getInstance().pushView(std::make_shared<UtilitiesView>());
     };
+    cbdos::ui::SystemIcons::registerIcon("utilities", iconData());
     registry.registerApp(desc);
 }
 

@@ -1,18 +1,18 @@
 #pragma once
 
 #include "AppRegistry.hpp"
+#include "assets/SystemIcons.hpp"
+#include "icon.hpp"
 #include "UIManager.hpp"
 #include "TextEditorView.hpp"
-#include "cbdos/language.hpp"
+#include "lang.hpp"
 
 namespace cbdos {
 namespace apps {
 namespace editor {
 
 inline void registerApp(cbdos::ui::AppRegistry& registry) {
-    using cbdos::lang::tr;
-    using cbdos::lang::StrId;
-    using cbdos::ui::AppDescriptor;
+            using cbdos::ui::AppDescriptor;
     using cbdos::ui::AppOrigin;
     using cbdos::ui::IconType;
     using cbdos::ui::UIManager;
@@ -20,7 +20,7 @@ inline void registerApp(cbdos::ui::AppRegistry& registry) {
 
     AppDescriptor desc;
     desc.id = "editor";
-    desc.title = tr(StrId::STR_APP_EDITOR);
+    desc.title = cbdos::editor::lang::tr(cbdos::editor::lang::Str::APP_TITLE);
     desc.origin = AppOrigin::SYSTEM_NATIVE;
     desc.icon = { IconType::SYSTEM_BUILTIN, "editor", LV_SYMBOL_EDIT };
     desc.accentColor = 0x3B82F6;
@@ -32,6 +32,7 @@ inline void registerApp(cbdos::ui::AppRegistry& registry) {
         UIManager::getInstance().pushView(std::make_shared<TextEditorView>(path));
     };
     desc.handledExtensions = { ".txt", ".json", ".ini", ".enc", ".log", ".csv", ".md", ".c", ".h", ".cpp" };
+    cbdos::ui::SystemIcons::registerIcon("editor", iconData());
     registry.registerApp(desc);
 }
 

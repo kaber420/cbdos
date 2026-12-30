@@ -3,23 +3,21 @@
 #include "AppRegistry.hpp"
 #include "UIManager.hpp"
 #include "HidView.hpp"
-#include "cbdos/language.hpp"
+#include "lang.hpp"
 
 namespace cbdos {
 namespace apps {
 namespace hid {
 
 inline void registerApp(cbdos::ui::AppRegistry& registry) {
-    using cbdos::lang::tr;
-    using cbdos::lang::StrId;
-    using cbdos::ui::AppOrigin;
+            using cbdos::ui::AppOrigin;
     using cbdos::ui::IconType;
     using cbdos::ui::UIManager;
     using cbdos::ui::HidView;
 
     registry.registerApp({
         "hid",
-        tr(StrId::STR_APP_HID),
+        cbdos::apps::hid::lang::tr(cbdos::apps::hid::lang::Key::APP_HID),
         AppOrigin::SYSTEM_NATIVE,
         { IconType::LVGL_SYMBOL, "", LV_SYMBOL_KEYBOARD },
         0xFFD60A,

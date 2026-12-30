@@ -1,5 +1,5 @@
 #include "TextEditorView.hpp"
-#include "TextEditorLanguage.hpp"
+#include "lang.hpp"
 #include "AppRegistry.hpp"
 #include "cbdos/storage.hpp"
 #include "cbdos/display.hpp"

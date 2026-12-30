@@ -2,20 +2,18 @@
 #include "UIManager.hpp"
 #include "themes/DefaultTheme.h"
 #include "modals/LockPinModal.hpp"
-#include "cbdos/language.hpp"
+#include "../lang.hpp"
 #include "cbdos/system.hpp"
 #include <cstdio>
 
 namespace cbdos {
 namespace ui {
 
-using cbdos::lang::tr;
-using cbdos::lang::StrId;
 using cbdos::security::LockPolicy;
 using cbdos::security::LockService;
 
 SecurityConfigView::SecurityConfigView()
-    : BaseView(cbdos::lang::tr(cbdos::lang::StrId::STR_SEC_POLICY_TITLE)) {
+    : BaseView(cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::SEC_POLICY_TITLE)) {
 }
 
 void SecurityConfigView::policyCardClickedCb(lv_event_t* e) {
@@ -38,11 +36,11 @@ void SecurityConfigView::applySelectedPolicy(LockPolicy newPolicy) {
     // Si ya existe política de seguridad activa, solicitar PIN antes de permitir el cambio
     if (current != LockPolicy::Disabled) {
         LockPinModal::show(
-            tr(StrId::STR_SEC_ENTER_PIN),
+            cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::SEC_ENTER_PIN),
             [this, newPolicy]() {
                 LockService::getInstance().setPolicy(newPolicy);
                 refreshPolicySelection();
-                UIManager::showToast(tr(StrId::STR_SEC_TOAST_POL_SAVED));
+                UIManager::showToast(cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::SEC_TOAST_POL_SAVED));
             },
             [this]() {
                 refreshPolicySelection();
@@ -51,7 +49,7 @@ void SecurityConfigView::applySelectedPolicy(LockPolicy newPolicy) {
     } else {
         LockService::getInstance().setPolicy(newPolicy);
         refreshPolicySelection();
-        UIManager::showToast(tr(StrId::STR_SEC_TOAST_POL_SAVED));
+        UIManager::showToast(cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::SEC_TOAST_POL_SAVED));
     }
 }
 
@@ -63,16 +61,16 @@ void SecurityConfigView::changePinClickedCb(lv_event_t* e) {
 
     // Paso A: Validar identidad con el PIN actual
     LockPinModal::show(
-        tr(StrId::STR_SEC_ENTER_PIN),
+        cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::SEC_ENTER_PIN),
         [self]() {
             // Paso B: Capturar nuevo código PIN
             LockPinModal::showCapture(
-                tr(StrId::STR_SEC_NEW_PIN),
+                cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::SEC_NEW_PIN),
                 [self](const std::string& newPin) {
                     if (newPin.length() == 4) {
                         LockService::getInstance().forceSetPin(newPin);
                         self->refreshPinStatus();
-                        UIManager::showToast(tr(StrId::STR_SEC_TOAST_PIN_SAVED));
+                        UIManager::showToast(cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::SEC_TOAST_PIN_SAVED));
                     }
                 }
             );
@@ -118,10 +116,10 @@ void SecurityConfigView::refreshPinStatus() {
     if (!m_pinStatusLabel || !lv_obj_is_valid(m_pinStatusLabel)) return;
 
     if (LockService::getInstance().hasCustomPin()) {
-        lv_label_set_text(m_pinStatusLabel, tr(StrId::STR_SEC_STATUS_CUSTOM_PIN));
+        lv_label_set_text(m_pinStatusLabel, cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::SEC_STATUS_CUSTOM_PIN));
         lv_obj_set_style_text_color(m_pinStatusLabel, lv_color_hex(0x10B981), 0); // Verde esmeralda
     } else {
-        lv_label_set_text(m_pinStatusLabel, tr(StrId::STR_SEC_STATUS_DEFAULT_PIN));
+        lv_label_set_text(m_pinStatusLabel, cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::SEC_STATUS_DEFAULT_PIN));
         lv_obj_set_style_text_color(m_pinStatusLabel, lv_color_hex(0xF59E0B), 0); // Ámbar
     }
 }
@@ -151,10 +149,10 @@ bool SecurityConfigView::onCreate(lv_obj_t* parent) {
     lv_obj_set_style_text_color(sec1Lbl, DefaultTheme::getMutedTextColor(), 0);
     lv_obj_set_style_text_font(sec1Lbl, &lv_font_montserrat_12, 0);
 
-    const StrId policyTitles[3] = {
-        StrId::STR_SEC_POLICY_DISABLED,
-        StrId::STR_SEC_POLICY_LOCKSCREEN,
-        StrId::STR_SEC_POLICY_SETTINGS
+    const cbdos::apps::settings::lang::Key policyTitles[3] = {
+        cbdos::apps::settings::lang::Key::SEC_POLICY_DISABLED,
+        cbdos::apps::settings::lang::Key::SEC_POLICY_LOCKSCREEN,
+        cbdos::apps::settings::lang::Key::SEC_POLICY_SETTINGS
     };
 
     for (int i = 0; i < 3; i++) {
@@ -223,7 +221,7 @@ bool SecurityConfigView::onCreate(lv_obj_t* parent) {
     lv_obj_remove_flag(iconPin, LV_OBJ_FLAG_CLICKABLE);
 
     lv_obj_t* txtPin = lv_label_create(btnChangePin);
-    lv_label_set_text(txtPin, tr(StrId::STR_SEC_CHANGE_PIN));
+    lv_label_set_text(txtPin, cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::SEC_CHANGE_PIN));
     lv_obj_set_style_text_color(txtPin, DefaultTheme::getTextColor(), 0);
     lv_obj_set_style_text_font(txtPin, &lv_font_montserrat_14, 0);
     lv_obj_remove_flag(txtPin, LV_OBJ_FLAG_CLICKABLE);
@@ -252,7 +250,7 @@ bool SecurityConfigView::onCreate(lv_obj_t* parent) {
     lv_obj_remove_flag(iconLock, LV_OBJ_FLAG_CLICKABLE);
 
     lv_obj_t* txtLock = lv_label_create(btnLockNow);
-    lv_label_set_text(txtLock, tr(StrId::STR_SEC_BTN_LOCK_NOW));
+    lv_label_set_text(txtLock, cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::SEC_BTN_LOCK_NOW));
     lv_obj_set_style_text_color(txtLock, DefaultTheme::getTextColor(), 0);
     lv_obj_set_style_text_font(txtLock, &lv_font_montserrat_14, 0);
     lv_obj_remove_flag(txtLock, LV_OBJ_FLAG_CLICKABLE);

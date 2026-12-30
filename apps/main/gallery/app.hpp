@@ -1,9 +1,11 @@
 #pragma once
 
 #include "AppRegistry.hpp"
+#include "assets/SystemIcons.hpp"
+#include "icon.hpp"
 #include "UIManager.hpp"
 #include "cbdos_build_profile.h"
-#include "cbdos/language.hpp"
+#include "lang.hpp"
 
 #if CBDOS_FEATURE_MULTIMEDIA
 #include "GalleryListView.hpp"
@@ -16,9 +18,7 @@ namespace gallery {
 
 inline void registerApp(cbdos::ui::AppRegistry& registry) {
 #if CBDOS_FEATURE_MULTIMEDIA
-    using cbdos::lang::tr;
-    using cbdos::lang::StrId;
-    using cbdos::ui::AppDescriptor;
+            using cbdos::ui::AppDescriptor;
     using cbdos::ui::AppOrigin;
     using cbdos::ui::IconType;
     using cbdos::ui::UIManager;
@@ -27,7 +27,7 @@ inline void registerApp(cbdos::ui::AppRegistry& registry) {
 
     AppDescriptor desc;
     desc.id = "gallery";
-    desc.title = tr(StrId::STR_APP_GALLERY);
+    desc.title = cbdos::apps::gallery::lang::tr(cbdos::apps::gallery::lang::Key::APP_GALLERY);
     desc.origin = AppOrigin::SYSTEM_NATIVE;
     desc.icon = { IconType::SYSTEM_BUILTIN, "gallery", LV_SYMBOL_IMAGE };
     desc.accentColor = 0xF72585;
@@ -43,6 +43,7 @@ inline void registerApp(cbdos::ui::AppRegistry& registry) {
         UIManager::getInstance().pushView(std::make_shared<GalleryView>(path, name));
     };
     desc.handledExtensions = { ".jpg", ".jpeg", ".png", ".bmp", ".gif", ".bin", ".raw" };
+    cbdos::ui::SystemIcons::registerIcon("gallery", iconData());
     registry.registerApp(desc);
 #else
     (void)registry;

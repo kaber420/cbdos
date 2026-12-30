@@ -6,7 +6,7 @@
     "includeDir": ".",
     "srcDir": ".",
     "srcFilter": [
-      "+<apps_registry.cpp>",
+      "+<generated/apps_registry_gen.cpp>",
       "+<settings/**/*.cpp>",
       "+<system/**/*.cpp>",
       "+<main/**/*.cpp>",

@@ -9,6 +9,7 @@ namespace music {
 namespace lang {
 
 enum class Str : uint16_t {
+    APP_TITLE,      // "Musica" / "Music"
     TITLE,          // "Musica SD" / "SD Music"
     SELECT_TRACK,   // "Selecciona una cancion" / "Select a track"
     UNKNOWN_ARTIST, // "Artista desconocido" / "Unknown artist"
@@ -25,6 +26,7 @@ inline const char* tr(Str id) {
 
     if (isEn) {
         switch (id) {
+            case Str::APP_TITLE:      return "Music";
             case Str::TITLE:          return "SD Music";
             case Str::SELECT_TRACK:   return "Select a track";
             case Str::UNKNOWN_ARTIST: return "Unknown artist";
@@ -39,6 +41,7 @@ inline const char* tr(Str id) {
 
     // Default / Spanish (sin acentos para fuentes montserrat)
     switch (id) {
+        case Str::APP_TITLE:      return "Musica";
         case Str::TITLE:          return "Musica SD";
         case Str::SELECT_TRACK:   return "Selecciona una cancion";
         case Str::UNKNOWN_ARTIST: return "Artista desconocido";

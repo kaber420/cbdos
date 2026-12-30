@@ -5,7 +5,7 @@
 #include "cbdos/hid.hpp"
 #include "cbdos/usb_manager.hpp"
 #include "cbdos/system.hpp"
-#include "cbdos/language.hpp"
+#include "lang.hpp"
 #include <cstdlib>
 #include <cstring>
 
@@ -52,7 +52,7 @@ HidView::HidView() : BaseView("HID Control") {}
 
 bool HidView::onCreate(lv_obj_t* parent) {
     if (!parent) return false;
-    UIManager::getInstance().getHeaderBar().setTitle(cbdos::lang::tr(cbdos::lang::StrId::STR_HID_TITLE));
+    UIManager::getInstance().getHeaderBar().setTitle(cbdos::apps::hid::lang::tr(cbdos::apps::hid::lang::Key::HID_TITLE));
     UIManager::getInstance().getHeaderBar().showWifi(false);
 
     // Offline-First: no arranca en boot, pero si estamos en modo HID se activa
@@ -141,8 +141,8 @@ void HidView::buildTabs(lv_obj_t* parent) {
     lv_obj_t* tab_bar = lv_tabview_get_tab_bar(m_tabview);
     DefaultTheme::applySunkenCard(tab_bar, 10);
 
-    lv_obj_t* tKb = lv_tabview_add_tab(m_tabview, cbdos::lang::tr(cbdos::lang::StrId::STR_HID_TAB_KB));
-    lv_obj_t* tPad = lv_tabview_add_tab(m_tabview, cbdos::lang::tr(cbdos::lang::StrId::STR_HID_TAB_PAD));
+    lv_obj_t* tKb = lv_tabview_add_tab(m_tabview, cbdos::apps::hid::lang::tr(cbdos::apps::hid::lang::Key::HID_TAB_KB));
+    lv_obj_t* tPad = lv_tabview_add_tab(m_tabview, cbdos::apps::hid::lang::tr(cbdos::apps::hid::lang::Key::HID_TAB_PAD));
 
     lv_obj_t* content = lv_tabview_get_content(m_tabview);
     DefaultTheme::disableScroll(content);
@@ -160,7 +160,7 @@ void HidView::buildKeyboardTab(lv_obj_t* tab) {
     // Eco local de lo ya enviado por HID (solo lectura visual)
     m_textarea = lv_textarea_create(tab);
     lv_obj_set_size(m_textarea, LV_PCT(100), 72);
-    lv_textarea_set_placeholder_text(m_textarea, cbdos::lang::tr(cbdos::lang::StrId::STR_HID_KB_PH));
+    lv_textarea_set_placeholder_text(m_textarea, cbdos::apps::hid::lang::tr(cbdos::apps::hid::lang::Key::HID_KB_PH));
     lv_textarea_set_one_line(m_textarea, false);
 
     lv_obj_t* btnRow = lv_obj_create(tab);
@@ -173,7 +173,7 @@ void HidView::buildKeyboardTab(lv_obj_t* tab) {
     lv_obj_set_style_pad_row(btnRow, 6, 0);
     DefaultTheme::disableScroll(btnRow);
 
-    const char* quickLabels[] = {cbdos::lang::tr(cbdos::lang::StrId::STR_HID_BTN_CLEAR), "ENTER", "ESC", "TAB", "GUI+R", "CTRL+ALT+T", "ALT+F4"};
+    const char* quickLabels[] = {cbdos::apps::hid::lang::tr(cbdos::apps::hid::lang::Key::HID_BTN_CLEAR), "ENTER", "ESC", "TAB", "GUI+R", "CTRL+ALT+T", "ALT+F4"};
     for (int i = 0; i < 7; i++) {
         lv_obj_t* b = lv_button_create(btnRow);
         lv_obj_t* l = lv_label_create(b);
@@ -209,7 +209,7 @@ void HidView::buildTouchpadTab(lv_obj_t* tab) {
     lv_obj_add_event_cb(m_pad, padEventCb, LV_EVENT_ALL, this);
 
     lv_obj_t* hint = lv_label_create(m_pad);
-    lv_label_set_text(hint, cbdos::lang::tr(cbdos::lang::StrId::STR_HID_PAD_HINT));
+    lv_label_set_text(hint, cbdos::apps::hid::lang::tr(cbdos::apps::hid::lang::Key::HID_PAD_HINT));
     lv_obj_set_style_text_font(hint, &lv_font_montserrat_12, 0);
     lv_obj_center(hint);
     lv_obj_remove_flag(hint, LV_OBJ_FLAG_CLICKABLE);

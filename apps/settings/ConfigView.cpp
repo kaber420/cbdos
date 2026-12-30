@@ -17,7 +17,7 @@
 #include "cbdos/usb_manager.hpp"
 #include "cbdos/security.hpp"
 #include "cbdos/system.hpp"
-#include "cbdos/language.hpp"
+#include "lang.hpp"
 #include <cstdio>
 #include <string>
 
@@ -45,7 +45,7 @@ static const char* headerLayoutPolicyLabel(HeaderLayoutPolicy policy, bool isEng
 }
 
 ConfigView::ConfigView()
-    : BaseView(cbdos::lang::tr(cbdos::lang::StrId::STR_CFG_TITLE)) {
+    : BaseView(cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::CFG_TITLE)) {
 }
 
 void ConfigView::onShow() {
@@ -73,7 +73,7 @@ void ConfigView::cancel_nvs_reset() {
         lv_bar_set_value(s_nvsBar, 0, LV_ANIM_OFF);
     }
     if (s_nvsSubLabel && lv_obj_is_valid(s_nvsSubLabel)) {
-        lv_label_set_text(s_nvsSubLabel, cbdos::lang::tr(cbdos::lang::StrId::STR_CFG_RESET_NVS_SUB));
+        lv_label_set_text(s_nvsSubLabel, cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::CFG_RESET_NVS_SUB));
     }
 }
 
@@ -91,7 +91,7 @@ void ConfigView::nvs_timer_cb(lv_timer_t* timer) {
             float rem = (3000.0f - (float)elapsed) / 1000.0f;
             if (rem < 0.0f) rem = 0.0f;
             char buf[48];
-            snprintf(buf, sizeof(buf), cbdos::lang::tr(cbdos::lang::StrId::STR_CFG_RESET_COUNTDOWN), rem);
+            snprintf(buf, sizeof(buf), cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::CFG_RESET_COUNTDOWN), rem);
             lv_label_set_text(s_nvsSubLabel, buf);
         }
     } else {
@@ -99,7 +99,7 @@ void ConfigView::nvs_timer_cb(lv_timer_t* timer) {
         ConfigManager::getInstance().clearAllNvs();
         // clearAllNvs borra tambien lang -> re-fijar idioma actual para no perderlo
         cbdos::lang::setLanguage(cbdos::lang::getLanguage());
-        UIManager::showToast(cbdos::lang::tr(cbdos::lang::StrId::STR_CFG_NVS_CLEARED));
+        UIManager::showToast(cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::CFG_NVS_CLEARED));
     }
 }
 
@@ -175,36 +175,34 @@ bool ConfigView::onCreate(lv_obj_t* parent) {
         int id;
     };
 
-    using cbdos::lang::tr;
-    using cbdos::lang::StrId;
-    const auto lockPol = cbdos::security::LockService::getInstance().getPolicy();
-    const char* secSub = (lockPol == cbdos::security::LockPolicy::Disabled)   ? tr(StrId::STR_SEC_POLICY_DISABLED)
-                       : (lockPol == cbdos::security::LockPolicy::Lockscreen) ? tr(StrId::STR_SEC_POLICY_LOCKSCREEN)
-                                                                              : tr(StrId::STR_SEC_POLICY_SETTINGS);
+            const auto lockPol = cbdos::security::LockService::getInstance().getPolicy();
+    const char* secSub = (lockPol == cbdos::security::LockPolicy::Disabled)   ? cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::SEC_POLICY_DISABLED)
+                       : (lockPol == cbdos::security::LockPolicy::Lockscreen) ? cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::SEC_POLICY_LOCKSCREEN)
+                                                                              : cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::SEC_POLICY_SETTINGS);
 
     OptionItem options[] = {
-        {tr(StrId::STR_CFG_SYS_POWER), tr(StrId::STR_CFG_SYS_POWER_SUB), 4},
-        {tr(StrId::STR_SEC_POLICY_TITLE), secSub, 11},
-        {tr(StrId::STR_CFG_NET), tr(StrId::STR_CFG_NET_SUB), 1},
-        {tr(StrId::STR_CFG_DATETIME), tr(StrId::STR_CFG_DATETIME_SUB), 3},
-        {tr(StrId::STR_CFG_STORAGE), tr(StrId::STR_CFG_STORAGE_SUB), 2},
-        {tr(StrId::STR_CFG_WALLPAPER), tr(StrId::STR_CFG_WALLPAPER_SUB), 5},
-        {tr(StrId::STR_CFG_SYSTEM), tr(StrId::STR_CFG_SYSTEM_SUB), 6},
-        {tr(StrId::STR_CFG_ABOUT), tr(StrId::STR_CFG_ABOUT_SUB), 8},
-        {tr(StrId::STR_CFG_RESET_NVS), tr(StrId::STR_CFG_RESET_NVS_SUB), 7}
+        {cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::CFG_SYS_POWER), cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::CFG_SYS_POWER_SUB), 4},
+        {cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::SEC_POLICY_TITLE), secSub, 11},
+        {cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::CFG_NET), cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::CFG_NET_SUB), 1},
+        {cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::CFG_DATETIME), cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::CFG_DATETIME_SUB), 3},
+        {cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::CFG_STORAGE), cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::CFG_STORAGE_SUB), 2},
+        {cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::CFG_WALLPAPER), cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::CFG_WALLPAPER_SUB), 5},
+        {cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::CFG_SYSTEM), cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::CFG_SYSTEM_SUB), 6},
+        {cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::CFG_ABOUT), cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::CFG_ABOUT_SUB), 8},
+        {cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::CFG_RESET_NVS), cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::CFG_RESET_NVS_SUB), 7}
     };
 
     // Fila de modo USB de sistema (se dibuja aparte por subtítulo dinámico)
     const auto bootMode = cbdos::usb::UsbManager::getInstance().getBootMode();
-    const char* usbSub = (bootMode == cbdos::usb::UsbMode::Hid)  ? tr(StrId::STR_CFG_USB_HID_SUB)
-                       : (bootMode == cbdos::usb::UsbMode::Fido) ? tr(StrId::STR_CFG_USB_SUB_FIDO)
-                       : (bootMode == cbdos::usb::UsbMode::Cdc)  ? tr(StrId::STR_CFG_USB_SUB_CDC)
-                                                                 : tr(StrId::STR_CFG_USB_HOST_SUB);
+    const char* usbSub = (bootMode == cbdos::usb::UsbMode::Hid)  ? cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::CFG_USB_HID_SUB)
+                       : (bootMode == cbdos::usb::UsbMode::Fido) ? cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::CFG_USB_SUB_FIDO)
+                       : (bootMode == cbdos::usb::UsbMode::Cdc)  ? cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::CFG_USB_SUB_CDC)
+                                                                 : cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::CFG_USB_HOST_SUB);
 
     // Fila de idioma (id 10): subtitulo dinamico segun idioma actual
     const bool isEnglish = (cbdos::lang::getLanguage() == cbdos::lang::Lang::EN);
-    const char* langSub = isEnglish ? tr(StrId::STR_CFG_LANG_SUB_EN)
-                                    : tr(StrId::STR_CFG_LANG_SUB_ES);
+    const char* langSub = isEnglish ? cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::CFG_LANG_SUB_EN)
+                                    : cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::CFG_LANG_SUB_ES);
 
 
     for (size_t i = 0; i < sizeof(options) / sizeof(options[0]); i++) {
@@ -308,7 +306,7 @@ bool ConfigView::onCreate(lv_obj_t* parent) {
         lv_obj_remove_flag(textCont, LV_OBJ_FLAG_CLICKABLE);
 
         lv_obj_t* titleLbl = lv_label_create(textCont);
-        lv_label_set_text(titleLbl, tr(StrId::STR_CFG_USB_MODE));
+        lv_label_set_text(titleLbl, cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::CFG_USB_MODE));
         lv_obj_set_style_text_color(titleLbl, DefaultTheme::getTextColor(), 0);
         lv_obj_set_style_text_font(titleLbl, &lv_font_montserrat_16, 0);
 
@@ -350,7 +348,7 @@ bool ConfigView::onCreate(lv_obj_t* parent) {
         lv_obj_remove_flag(textCont, LV_OBJ_FLAG_CLICKABLE);
 
         lv_obj_t* titleLbl = lv_label_create(textCont);
-        lv_label_set_text(titleLbl, tr(StrId::STR_CFG_LANGUAGE));
+        lv_label_set_text(titleLbl, cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::CFG_LANGUAGE));
         lv_obj_set_style_text_color(titleLbl, DefaultTheme::getTextColor(), 0);
         lv_obj_set_style_text_font(titleLbl, &lv_font_montserrat_16, 0);
 

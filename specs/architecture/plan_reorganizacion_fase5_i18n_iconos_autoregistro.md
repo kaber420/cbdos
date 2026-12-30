@@ -3,7 +3,7 @@
 **Parte de:** [plan_maestro_reorganizacion_os_cbdos.md](./plan_maestro_reorganizacion_os_cbdos.md)  
 **Fecha:** 2026-12-29  
 **Riesgo:** Medio (requiere respetar la invariante de índices TLV en `language.hpp`)  
-**Estado:** Pendiente de aprobación (ejecutar tras cerrar Fase 4)
+**Estado:** Completada (pendiente de verificación de compilación dual-target cuando el usuario lo indique)
 
 ---
 

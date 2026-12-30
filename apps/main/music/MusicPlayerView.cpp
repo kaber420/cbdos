@@ -1,5 +1,5 @@
 #include "MusicPlayerView.hpp"
-#include "MusicPlayerLanguage.hpp"
+#include "lang.hpp"
 #include "cbdos/audio.hpp"
 #include "cbdos/storage.hpp"
 #include "cbdos/display.hpp"

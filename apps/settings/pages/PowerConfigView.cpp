@@ -2,7 +2,7 @@
 #include "UIManager.hpp"
 #include "themes/DefaultTheme.h"
 #include "PowerManager.hpp"
-#include "cbdos/language.hpp"
+#include "../lang.hpp"
 #include "cbdos/system.hpp"
 #include <cstdio>
 
@@ -10,33 +10,33 @@ namespace cbdos {
 namespace ui {
 
 PowerConfigView::PowerConfigView()
-    : BaseView(cbdos::lang::tr(cbdos::lang::StrId::STR_CFG_SYS_POWER)) {
+    : BaseView(cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::CFG_SYS_POWER)) {
 }
 
 void PowerConfigView::screen_off_btn_cb(lv_event_t* e) {
     if (lv_event_get_code(e) == LV_EVENT_CLICKED) {
         cbdos::system::PowerManager::getInstance().turnOffScreen();
-        UIManager::showToast(cbdos::lang::tr(cbdos::lang::StrId::STR_PWR_TOAST_SCR_OFF));
+        UIManager::showToast(cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::PWR_TOAST_SCR_OFF));
     }
 }
 
 void PowerConfigView::light_sleep_btn_cb(lv_event_t* e) {
     if (lv_event_get_code(e) == LV_EVENT_CLICKED) {
-        UIManager::showToast(cbdos::lang::tr(cbdos::lang::StrId::STR_PWR_TOAST_LIGHT));
+        UIManager::showToast(cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::PWR_TOAST_LIGHT));
         cbdos::system::PowerManager::getInstance().enterLightSleep();
     }
 }
 
 void PowerConfigView::deep_sleep_btn_cb(lv_event_t* e) {
     if (lv_event_get_code(e) == LV_EVENT_CLICKED) {
-        UIManager::showToast(cbdos::lang::tr(cbdos::lang::StrId::STR_PWR_TOAST_DEEP));
+        UIManager::showToast(cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::PWR_TOAST_DEEP));
         cbdos::system::PowerManager::getInstance().enterDeepSleep();
     }
 }
 
 void PowerConfigView::restart_btn_cb(lv_event_t* e) {
     if (lv_event_get_code(e) == LV_EVENT_CLICKED) {
-        UIManager::showToast(cbdos::lang::tr(cbdos::lang::StrId::STR_PWR_TOAST_RESTART));
+        UIManager::showToast(cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::PWR_TOAST_RESTART));
         cbdos::system::PowerManager::getInstance().restart();
     }
 }
@@ -75,14 +75,14 @@ void PowerConfigView::bootloader_btn_cb(lv_event_t* e) {
 
         // Título: MODO BOOTLOADER
         lv_obj_t* title = lv_label_create(card);
-        lv_label_set_text(title, cbdos::lang::tr(cbdos::lang::StrId::STR_PWR_BOOTLOADER_TITLE));
+        lv_label_set_text(title, cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::PWR_BOOTLOADER_TITLE));
         lv_obj_set_style_text_color(title, lv_color_hex(0xffffff), 0);
         lv_obj_set_style_text_font(title, &lv_font_montserrat_16, 0);
         lv_obj_set_style_margin_bottom(title, 8, 0);
 
         // Descripción: Esperando nuevo firmware por USB (esptool)...
         lv_obj_t* desc = lv_label_create(card);
-        lv_label_set_text(desc, cbdos::lang::tr(cbdos::lang::StrId::STR_PWR_BOOTLOADER_DESC));
+        lv_label_set_text(desc, cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::PWR_BOOTLOADER_DESC));
         lv_obj_set_style_text_color(desc, DefaultTheme::getMutedTextColor(), 0);
         lv_obj_set_style_text_font(desc, &lv_font_montserrat_12, 0);
         lv_obj_set_style_text_align(desc, LV_TEXT_ALIGN_CENTER, 0);
@@ -90,7 +90,7 @@ void PowerConfigView::bootloader_btn_cb(lv_event_t* e) {
 
         // Badge inferior: Puerto USB activo · Pulsa RST para salir
         lv_obj_t* hint = lv_label_create(card);
-        lv_label_set_text(hint, cbdos::lang::tr(cbdos::lang::StrId::STR_PWR_BOOTLOADER_HINT));
+        lv_label_set_text(hint, cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::PWR_BOOTLOADER_HINT));
         lv_obj_set_style_text_color(hint, lv_color_hex(0xfb8500), 0);
         lv_obj_set_style_text_font(hint, &lv_font_montserrat_12, 0);
         lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, 0);
@@ -125,10 +125,10 @@ void PowerConfigView::timeout_dropdown_cb(lv_event_t* e) {
 
         cbdos::system::PowerManager::getInstance().setIdleTimeoutSec(timeoutSec);
         if (timeoutSec == 0) {
-            UIManager::showToast(cbdos::lang::tr(cbdos::lang::StrId::STR_PWR_TOAST_TOUT_OFF));
+            UIManager::showToast(cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::PWR_TOAST_TOUT_OFF));
         } else {
             char msg[64];
-            snprintf(msg, sizeof(msg), cbdos::lang::tr(cbdos::lang::StrId::STR_PWR_TOAST_TOUT_ON), (unsigned int)(timeoutSec / 60));
+            snprintf(msg, sizeof(msg), cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::PWR_TOAST_TOUT_ON), (unsigned int)(timeoutSec / 60));
             UIManager::showToast(msg);
         }
     }
@@ -147,7 +147,7 @@ bool PowerConfigView::onCreate(lv_obj_t* parent) {
 
     // ─── SECCIÓN 1: Controles de Inactividad ───
     lv_obj_t* sec1Lbl = lv_label_create(m_container);
-    lv_label_set_text(sec1Lbl, cbdos::lang::tr(cbdos::lang::StrId::STR_PWR_SEC1));
+    lv_label_set_text(sec1Lbl, cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::PWR_SEC1));
     lv_obj_set_style_text_color(sec1Lbl, DefaultTheme::getMutedTextColor(), 0);
     lv_obj_set_style_text_font(sec1Lbl, &lv_font_montserrat_14, 0);
 
@@ -159,11 +159,11 @@ bool PowerConfigView::onCreate(lv_obj_t* parent) {
     lv_obj_set_flex_align(cardTout, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
     lv_obj_t* lblTout = lv_label_create(cardTout);
-    lv_label_set_text(lblTout, cbdos::lang::tr(cbdos::lang::StrId::STR_PWR_TIMEOUT));
+    lv_label_set_text(lblTout, cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::PWR_TIMEOUT));
     lv_obj_set_style_text_color(lblTout, DefaultTheme::getTextColor(), 0);
 
     lv_obj_t* ddTout = lv_dropdown_create(cardTout);
-    lv_dropdown_set_options(ddTout, cbdos::lang::tr(cbdos::lang::StrId::STR_PWR_TIMEOUTS));
+    lv_dropdown_set_options(ddTout, cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::PWR_TIMEOUTS));
 
     uint32_t currentSec = cbdos::system::PowerManager::getInstance().getIdleTimeoutSec();
     uint16_t currentIdx = 1; // 1 min por defecto
@@ -178,7 +178,7 @@ bool PowerConfigView::onCreate(lv_obj_t* parent) {
 
     // ─── SECCIÓN 2: Acciones Directas de Energía ───
     lv_obj_t* sec2Lbl = lv_label_create(m_container);
-    lv_label_set_text(sec2Lbl, cbdos::lang::tr(cbdos::lang::StrId::STR_PWR_SEC2));
+    lv_label_set_text(sec2Lbl, cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::PWR_SEC2));
     lv_obj_set_style_text_color(sec2Lbl, DefaultTheme::getMutedTextColor(), 0);
     lv_obj_set_style_text_font(sec2Lbl, &lv_font_montserrat_14, 0);
     lv_obj_set_style_margin_top(sec2Lbl, 10, 0);
@@ -200,7 +200,7 @@ bool PowerConfigView::onCreate(lv_obj_t* parent) {
     lv_obj_set_style_margin_right(iconScrOff, 12, 0);
 
     lv_obj_t* lblScrOff = lv_label_create(btnScreenOff);
-    lv_label_set_text(lblScrOff, cbdos::lang::tr(cbdos::lang::StrId::STR_PWR_BTN_SCR_OFF));
+    lv_label_set_text(lblScrOff, cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::PWR_BTN_SCR_OFF));
     lv_obj_set_style_text_color(lblScrOff, DefaultTheme::getTextColor(), 0);
 
     // Botón 2: Suspensión (Light Sleep)
@@ -220,7 +220,7 @@ bool PowerConfigView::onCreate(lv_obj_t* parent) {
     lv_obj_set_style_margin_right(iconLight, 12, 0);
 
     lv_obj_t* lblLight = lv_label_create(btnLightSleep);
-    lv_label_set_text(lblLight, cbdos::lang::tr(cbdos::lang::StrId::STR_PWR_BTN_LIGHT));
+    lv_label_set_text(lblLight, cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::PWR_BTN_LIGHT));
     lv_obj_set_style_text_color(lblLight, DefaultTheme::getTextColor(), 0);
 
     // Botón 3: Suspensión Profunda (Deep Sleep - LP Core)
@@ -240,7 +240,7 @@ bool PowerConfigView::onCreate(lv_obj_t* parent) {
     lv_obj_set_style_margin_right(iconDeep, 12, 0);
 
     lv_obj_t* lblDeep = lv_label_create(btnDeepSleep);
-    lv_label_set_text(lblDeep, cbdos::lang::tr(cbdos::lang::StrId::STR_PWR_BTN_DEEP));
+    lv_label_set_text(lblDeep, cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::PWR_BTN_DEEP));
     lv_obj_set_style_text_color(lblDeep, DefaultTheme::getTextColor(), 0);
 
     // Botón 4: Reiniciar Sistema
@@ -260,7 +260,7 @@ bool PowerConfigView::onCreate(lv_obj_t* parent) {
     lv_obj_set_style_margin_right(iconRst, 12, 0);
 
     lv_obj_t* lblRst = lv_label_create(btnRestart);
-    lv_label_set_text(lblRst, cbdos::lang::tr(cbdos::lang::StrId::STR_PWR_BTN_RESTART));
+    lv_label_set_text(lblRst, cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::PWR_BTN_RESTART));
     lv_obj_set_style_text_color(lblRst, DefaultTheme::getTextColor(), 0);
 
     // Botón 5: Reiniciar en Modo Bootloader (Flasheo)
@@ -280,7 +280,7 @@ bool PowerConfigView::onCreate(lv_obj_t* parent) {
     lv_obj_set_style_margin_right(iconBoot, 12, 0);
 
     lv_obj_t* lblBoot = lv_label_create(btnBootloader);
-    lv_label_set_text(lblBoot, cbdos::lang::tr(cbdos::lang::StrId::STR_PWR_BTN_BOOTLOADER));
+    lv_label_set_text(lblBoot, cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::PWR_BTN_BOOTLOADER));
     lv_obj_set_style_text_color(lblBoot, DefaultTheme::getTextColor(), 0);
 
     return true;

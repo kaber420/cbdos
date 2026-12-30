@@ -1,5 +1,16 @@
+set(APPS_GEN_CPP "${CMAKE_CURRENT_BINARY_DIR}/apps_registry_gen.cpp")
+execute_process(
+    COMMAND python3 "${CMAKE_CURRENT_LIST_DIR}/../tools/gen_apps.py"
+            "${CMAKE_CURRENT_LIST_DIR}"
+            "${APPS_GEN_CPP}"
+    RESULT_VARIABLE GEN_APPS_RES
+)
+if(NOT GEN_APPS_RES EQUAL 0)
+    message(FATAL_ERROR "gen_apps.py failed with exit code ${GEN_APPS_RES}")
+endif()
+
 set(APPS_SRCS
-    "apps_registry.cpp"
+    "${APPS_GEN_CPP}"
     "settings/ConfigView.cpp"
     "settings/pages/NetworkManagerView.cpp"
     "settings/pages/RadioConfigView.cpp"

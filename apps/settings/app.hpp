@@ -1,11 +1,13 @@
 #pragma once
 
 #include "AppRegistry.hpp"
+#include "assets/SystemIcons.hpp"
+#include "icon.hpp"
 #include "UIManager.hpp"
 #include "ConfigView.hpp"
 #include "pages/RadioConfigView.hpp"
 #include "modals/LockPinModal.hpp"
-#include "cbdos/language.hpp"
+#include "lang.hpp"
 #include "cbdos/security.hpp"
 
 namespace cbdos {
@@ -13,9 +15,7 @@ namespace apps {
 namespace settings {
 
 inline void registerApp(cbdos::ui::AppRegistry& registry) {
-    using cbdos::lang::tr;
-    using cbdos::lang::StrId;
-    using cbdos::ui::AppDescriptor;
+            using cbdos::ui::AppDescriptor;
     using cbdos::ui::AppOrigin;
     using cbdos::ui::IconType;
     using cbdos::ui::UIManager;
@@ -27,7 +27,7 @@ inline void registerApp(cbdos::ui::AppRegistry& registry) {
         using cbdos::security::LockService;
         using cbdos::security::LockPolicy;
         if (LockService::getInstance().getPolicy() == LockPolicy::SettingsOnly) {
-            LockPinModal::show(tr(StrId::STR_SEC_ENTER_PIN), openView);
+            LockPinModal::show(cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::SEC_ENTER_PIN), openView);
         } else {
             openView();
         }
@@ -35,7 +35,7 @@ inline void registerApp(cbdos::ui::AppRegistry& registry) {
 
     AppDescriptor desc;
     desc.id = "config";
-    desc.title = tr(StrId::STR_APP_CONFIG);
+    desc.title = cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::APP_CONFIG);
     desc.origin = AppOrigin::SYSTEM_NATIVE;
     desc.icon = { IconType::SYSTEM_BUILTIN, "config", LV_SYMBOL_SETTINGS };
     desc.accentColor = 0x9D4EDD;
@@ -54,6 +54,7 @@ inline void registerApp(cbdos::ui::AppRegistry& registry) {
             }
         });
     };
+    cbdos::ui::SystemIcons::registerIcon("config", iconData());
     registry.registerApp(desc);
 }
 

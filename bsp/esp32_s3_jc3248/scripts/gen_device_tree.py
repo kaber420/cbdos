@@ -17,3 +17,13 @@ if res.returncode != 0:
     env.Exit(1)
 else:
     print(f"[CDT-S3] {res.stdout.strip()}")
+
+gen_apps_script = os.path.join(workspace_root, "tools", "gen_apps.py")
+apps_dir = os.path.join(workspace_root, "apps")
+apps_gen_cpp = os.path.join(apps_dir, "generated", "apps_registry_gen.cpp")
+res_apps = subprocess.run([sys.executable, gen_apps_script, apps_dir, apps_gen_cpp], capture_output=True, text=True)
+if res_apps.returncode != 0:
+    print(f"[GEN-APPS Error] Fallo al generar registro de apps:\n{res_apps.stderr}", file=sys.stderr)
+    env.Exit(1)
+else:
+    print(res_apps.stdout.strip())

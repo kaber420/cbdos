@@ -1,5 +1,5 @@
 #include "TableHubKdsView.hpp"
-#include "TableHubLanguage.hpp"
+#include "lang.hpp"
 #include "UIManager.hpp"
 #include "themes/DefaultTheme.h"
 #include "cbdos/system.hpp"

@@ -25,7 +25,6 @@ set(CORE_SRCS
     "src/ui/desktop/WallpaperManager.cpp"
     "src/ui/themes/DefaultTheme.cpp"
     "src/ui/assets/SystemIcons.cpp"
-    "src/ui/assets/SystemIconsData.cpp"
     "src/ui/components/HeaderBar.cpp"
     "src/ui/components/QuickSettingsPanel.cpp"
     "src/ui/components/AnimatedWallpaper.cpp"
