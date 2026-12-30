@@ -8,6 +8,8 @@ static JC3248W535_Display s_display;
 static uint8_t s_brightness = 70;
 static cbdos::display::Orientation s_orientation = cbdos::display::Orientation::Portrait;
 
+extern JC3248W535_Touch& get_s3_touch_driver();
+
 namespace cbdos {
 namespace display {
 
@@ -71,31 +73,34 @@ void unlock() {
 
 bool setOrientation(Orientation orientation) {
     s_orientation = orientation;
+    uint8_t drv_rot = 0;
+    switch (orientation) {
+        case Orientation::Landscape:
+            drv_rot = 1;
+            break;
+        case Orientation::PortraitInverted:
+            drv_rot = 2;
+            break;
+        case Orientation::LandscapeInverted:
+            drv_rot = 3;
+            break;
+        case Orientation::Portrait:
+        default:
+            drv_rot = 0;
+            break;
+    }
+
+    s_display.setRotation(drv_rot);
+    s_display.setTouchRotation(&get_s3_touch_driver());
+
     lv_display_t* disp = lv_display_get_default();
     if (disp) {
-        lv_display_rotation_t lv_rot = LV_DISPLAY_ROTATION_0;
-        uint8_t drv_rot = 0;
-        switch (orientation) {
-            case Orientation::Landscape:
-                lv_rot = LV_DISPLAY_ROTATION_90;
-                drv_rot = 1;
-                break;
-            case Orientation::PortraitInverted:
-                lv_rot = LV_DISPLAY_ROTATION_180;
-                drv_rot = 2;
-                break;
-            case Orientation::LandscapeInverted:
-                lv_rot = LV_DISPLAY_ROTATION_270;
-                drv_rot = 3;
-                break;
-            case Orientation::Portrait:
-            default:
-                lv_rot = LV_DISPLAY_ROTATION_0;
-                drv_rot = 0;
-                break;
-        }
-        lv_display_set_rotation(disp, lv_rot);
-        s_display.setRotation(drv_rot);
+        const bool landscape = isLandscape();
+        lv_display_set_resolution(
+            disp,
+            landscape ? cbdos::board::display::HEIGHT : cbdos::board::display::WIDTH,
+            landscape ? cbdos::board::display::WIDTH : cbdos::board::display::HEIGHT
+        );
         lv_obj_t* scr = lv_screen_active();
         if (scr && lv_obj_is_valid(scr)) {
             lv_obj_invalidate(scr);

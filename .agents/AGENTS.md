@@ -25,11 +25,12 @@
      - **ESP32-S3 (PlatformIO):**
        - Build: `pio run -d bsp/esp32_s3_jc3248`
        - Flash: `pio run -d bsp/esp32_s3_jc3248 -t upload` (o con `-e <env>` ej: `-e esp32s3_red -t upload`)
-   - **Flasheo Automático 100% Manos Libres (Zero Botones Físicos en S3):**
-     - La placa JC3248W535 tiene configurado en `platformio.ini` los flags `--before=usb_reset --after=watchdog-reset`.
+   - **Flasheo en S3 (JC3248W535 — Restricción de Puerto USB Único):**
+     - **Hardware de un solo puerto USB:** La placa JC3248W535 tiene un único puerto USB físico conectado al controlador USB-OTG del ESP32-S3, compartido entre los modos USB puros del SO (`Hid`, `Fido`, `Cdc`, `Host`) y el flasheo. Para poder flashearla, la JC3248 necesita ponerse en modo HID/Bootloader desde la placa para exponer el puerto hacia el host.
+     - **ESTRICTAMENTE PROHIBIDO modificar los modos/flags de `bsp/esp32_s3_jc3248/platformio.ini`:** Los flags vigentes (`board_upload.before_reset = no-reset`, `upload_flags = --after=watchdog-reset`, `-DARDUINO_USB_CDC_ON_BOOT=0`, `-DARDUINO_USB_MODE=0`) son intencionales y fijos por arquitectura (modos USB puros sin inyección CDC al arranque). Jamás alterar `platformio.ini` si falla la detección o el flasheo: es una limitación física de un solo puerto USB, no un error de configuración de PlatformIO.
      - **ESTRICTAMENTE PROHIBIDO** pedir al usuario pulsar botones físicos (`BOOT`/`RST`) o manipular el hardware.
      - **ESTRICTAMENTE PROHIBIDO** invocar `esptool` manualmente por CLI o enviar comandos serie como `CBDOS:BOOTLOADER` antes de flashear: esto bloquea el endpoint nativo USB-Serial-JTAG con `[Errno 71] Protocol error` en Linux.
-     - El flasheo en S3 se debe ejecutar directa y exclusivamente mediante PlatformIO (`pio run -d bsp/esp32_s3_jc3248 [-e <env>] -t upload`) contra el firmware en ejecución, dejando que el reset CDC USB nativo opere automáticamente.
+     - El flasheo en S3 se debe ejecutar directa y exclusivamente mediante PlatformIO (`pio run -d bsp/esp32_s3_jc3248 [-e <env>] -t upload`). Si no se detecta el puerto, informar al usuario para que la placa esté en modo HID/Bootloader y reintentar el mismo comando sin tocar `platformio.ini`. Ver referencia completa en `specs/hardware/jc3248_usb_unico_y_flasheo.md`.
    - **Depuración en Caliente:** Usar la consola interactiva por puerto serie para validar APIs y comandos en caliente (`/dev/ttyACM0`). Evitar el ciclo lento de compilar y flashear repetitivamente para pruebas menores.
    - **Prohibido Compilar Automáticamente tras Cada Edición:** NO ejecutar `idf.py build` ni `pio run` de forma automática después de cada cambio de código o ajuste visual (desgasta el SSD y pierde tiempo). Compilar **únicamente** cuando el usuario lo pida explícitamente o al ejecutar un flasheo solicitado.
 

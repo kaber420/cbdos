@@ -120,9 +120,12 @@ protected:
 ## 3. Implementación de Hardware y Nivel de BSP
 
 ### 3.1. ESP32-S3 (JC3248W535: AXS15231B + Touch AXS15231B)
-- **Principio de Dueño Único de Rotación (Single Owner):** Para evitar la doble transposición (LVGL + Hardware/Canvas), LVGL 9 asume la autoridad lógica de la rotación mediante `lv_display_set_rotation(s_lv_display, rot)`.
-- **Canvas y Flush:** En `lvgl_display_flush_cb`, las áreas y mapas de píxeles se entregan ya orientados lógicamente por LVGL. El canvas de hardware se mantiene alineado y el driver táctil `JC3248W535_Touch::setRotation` se sincroniza únicamente si no se delega el mapeo al pipeline interno de `lv_indev`.
-- **Impacto en PSRAM (S3):** El búfer de pantalla completa existente (300 KB) se reutiliza; no se requiere memoria adicional en PSRAM externa.
+- **Principio de Dueño Único de Rotación (Single Owner):** Para evitar la doble transposición de coordenadas táctiles (LVGL + Driver/Canvas), el driver de hardware (`JC3248W535_Display` / `Arduino_Canvas` + `JC3248W535_Touch`) asume la autoridad única de la rotación, simétrico al enfoque de ESP32-P4.
+- **Implementación en `bsp/esp32_s3_jc3248/hal/hal_display_s3.cpp`:**
+  - `s_display.setRotation(drv_rot)` aplica la rotación al canvas de hardware (`0` Portrait, `1` Landscape, `2` PortraitInverted, `3` LandscapeInverted).
+  - `s_display.setTouchRotation(&get_s3_touch_driver())` sincroniza inmediatamente la matriz táctil AXS15231B en cada cambio de orientación (no solo al arrancar).
+  - LVGL 9 mantiene `LV_DISPLAY_ROTATION_0` y únicamente actualiza su resolución lógica mediante `lv_display_set_resolution(disp, w, h)` e invalida la pantalla activa (`lv_obj_invalidate(scr)`). **Prohibido** llamar simultáneamente a `lv_display_set_rotation(...)` cuando el driver ya rota el táctil.
+- **Impacto en PSRAM (S3):** El búfer de pantalla completa existente (307 KB) se reutiliza; no se requiere memoria adicional en PSRAM externa.
 
 ### 3.2. ESP32-P4 (JC4880: ST7701S MIPI-DSI DPI + Touch GT911)
 - **Panel DPI y Canal Directo:** El controlador de hardware MIPI-DSI DPI en ESP32-P4 escanea un búfer físico de 480 × 800 píxeles continuos a 34 MHz.
@@ -171,3 +174,19 @@ protected:
    - Compilación limpia multi-target:
      - `idf.py -C bsp/esp32_p4_jc4880 build`
      - `pio run -d bsp/esp32_s3_jc3248`
+
+---
+
+## 6. Orientación Configurable del Sistema en Ajustes (OS vs Perfiles Kiosco)
+
+- **Decisión de Arquitectura (2026-12-30):**
+  - En productos tipo kiosco o appliance dedicados (como **TableHub Tabletop/KDS**), tiene sentido fijar la orientación directamente en el perfil de compilación.
+  - En **CyberDeck OS** como sistema operativo general (ESP32-S3 y ESP32-P4), la orientación base **no debe quedar hardcodeada** en el BSP. Debe ser configurable por el usuario desde **Ajustes** y persistida en **NVS** (clave propuesta: `cbdos_sys/orientation`).
+- **Opciones en Ajustes:**
+  - Selector de orientación base: Vertical (`0°` / `Portrait`), Panorámica (`90°` / `Landscape`), y opcionalmente invertidas (`180°` / `PortraitInverted`, `270°` / `LandscapeInverted`).
+  - Al iniciar el sistema, el BSP/Shell lee la preferencia guardada en NVS (con un valor por defecto según placa si no existe clave previa).
+- **Interacción con Vistas Declarativas (`BaseView`):**
+  - Al hacer `pushView` de una vista con `ViewOrientation::Landscape` o `ViewOrientation::Portrait` explícito, `UIManager` rota temporalmente la pantalla.
+  - Al hacer `popView`, `UIManager` debe restaurar la orientación base configurada por el usuario (o la de la vista padre), **no** un `Portrait` fijo.
+- **Integración con `HeaderBar`:**
+  - Al cambiar la orientación desde Ajustes, `UIManager::applyViewMode()` recalcula `UiMetrics` y reevalúa la política activa de barra (`Auto`, `TopBar`, `SideBarDocked`, `SideBarOverlay`) para que el layout se ajuste de inmediato.
