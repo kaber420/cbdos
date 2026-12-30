@@ -66,6 +66,11 @@ public:
     void wipeAllAccounts();
     uint32_t getAccountsRevision() const { return m_accountsRevision; }
 
+    // Gestion de PIN FIDO2 (ClientPIN)
+    bool isPinSet(uint8_t* outRetries = nullptr) const;
+    bool setOrChangePin(const std::string& newPin);
+    void clearPin();
+
     uint32_t getSignatureCounter() const { return m_counter; }
     uint32_t getPacketsReceivedCount() const { return m_packetsReceived; }
     uint8_t getLastCommand() const { return m_lastCommand; }

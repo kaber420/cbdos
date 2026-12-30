@@ -145,6 +145,7 @@ set(CORE_SRCS
     "src/ble/BlePayloadRegistry.cpp"
     "src/ble/BleTransmitter.cpp"
     "src/security/kerberos/KerberosManager.cpp"
+    "src/security/kerberos/TotpManager.cpp"
     "src/security/kerberos/kerberos_crypto.cpp"
     "src/security/kerberos/kerberos_core/authdata.cpp"
     "src/security/kerberos/kerberos_core/cbor_util.cpp"

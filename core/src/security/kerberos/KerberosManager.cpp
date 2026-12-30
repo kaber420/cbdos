@@ -215,6 +215,42 @@ void KerberosManager::wipeAllAccounts() {
     }
 }
 
+bool KerberosManager::isPinSet(uint8_t* outRetries) const {
+    pin_store* ps = pin_store_nvs();
+    uint8_t h[16] = {0};
+    uint8_t r = 8;
+    bool set = (ps && ps->load && ps->load(ps, h, &r) == 1);
+    if (outRetries) *outRetries = set ? r : 8;
+    return set;
+}
+
+bool KerberosManager::setOrChangePin(const std::string& newPin) {
+    if (newPin.size() < 4 || newPin.size() > 63) return false;
+    pin_store* ps = pin_store_nvs();
+    if (!ps || !ps->save) return false;
+    const kerb_crypto_t* cy = kerb_mbedtls_crypto();
+    if (!cy || !cy->sha256) return false;
+    uint8_t fullHash[32] = {0};
+    if (cy->sha256((const uint8_t*)newPin.data(), newPin.size(), fullHash, cy->ctx) != 0) {
+        return false;
+    }
+    if (ps->save(ps, fullHash, 8) != 0) return false;
+    m_pinRt.boot_fails = 0;
+    m_pinRt.token_set = false;
+    m_accountsRevision = m_accountsRevision + 1;
+    return true;
+}
+
+void KerberosManager::clearPin() {
+    pin_store* ps = pin_store_nvs();
+    if (ps && ps->wipe) {
+        ps->wipe(ps);
+    }
+    m_pinRt.boot_fails = 0;
+    m_pinRt.token_set = false;
+    m_accountsRevision = m_accountsRevision + 1;
+}
+
 void KerberosManager::approvePresence() {
     if (m_pendingPresence) {
         m_presenceApproved = true;
