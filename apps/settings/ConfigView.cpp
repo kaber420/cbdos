@@ -7,7 +7,7 @@
 #include "pages/SecurityConfigView.hpp"
 #include "pages/ShellConfigView.hpp"
 #include "pages/PermissionsConfigView.hpp"
-#include "modals/DiagnosticsModal.hpp"
+#include "pages/SystemInfoView.hpp"
 #include "modals/AboutModal.hpp"
 #include "modals/LanguageModal.hpp"
 #include "modals/UsbModal.hpp"
@@ -139,7 +139,7 @@ void ConfigView::btn_event_cb(lv_event_t * e) {
         } else if (id == 5) {
             UIManager::getInstance().pushView(std::make_shared<WallpaperConfigView>());
         } else if (id == 6) {
-            DiagnosticsModal::show();
+            UIManager::getInstance().pushView(std::make_shared<SystemInfoView>());
         } else if (id == 8) {
             AboutModal::show();
         } else if (id == 9) {
