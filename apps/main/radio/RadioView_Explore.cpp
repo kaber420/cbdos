@@ -262,11 +262,11 @@ void RadioView::navNextCb(lv_event_t* e) {
 void RadioView::searchPollTimerCb(lv_timer_t* timer) {
     if (s_searchCompleted) {
         s_searchCompleted = false;
+        RadioView* self = static_cast<RadioView*>(lv_timer_get_user_data(timer));
         lv_timer_delete(timer);
         s_searchInProgress = false;
 
-        RadioView* self = static_cast<RadioView*>(lv_timer_get_user_data(timer));
-        if (self) {
+        if (self && self == s_activeInstance) {
             self->m_searchPollTimer = nullptr;
             s_currentExploreStations = std::move(s_asyncSearchResults);
             s_asyncSearchResults.clear();
@@ -286,9 +286,17 @@ void RadioView::searchPollTimerCb(lv_timer_t* timer) {
 }
 
 void RadioView::asyncSearchTask(void* param) {
-    s_asyncSearchResults = audio::RadioManager::getInstance().searchStations(
+    (void)param;
+    auto results = audio::RadioManager::getInstance().searchStations(
         s_currentSearchQuery, s_currentSearchOffset, 10);
-    s_searchCompleted = true;
+    if (s_activeInstance == nullptr) {
+        s_asyncSearchResults.clear();
+        s_searchCompleted = false;
+        s_searchInProgress = false;
+    } else {
+        s_asyncSearchResults = std::move(results);
+        s_searchCompleted = true;
+    }
     cbdos::rtos::deleteTask(nullptr);
 }
 
