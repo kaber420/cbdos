@@ -10,21 +10,64 @@
 #include "cbdos/radio.hpp"
 #include "cbdos/mesh/mesh_engine.hpp"
 #include "cbdos/config_manager.hpp"
+#include "cbdos/notifications.hpp"
 #include "cbdos/security.hpp"
 #include "cbdos/language.hpp"
 #include "cbdos/ble.hpp"
 #include "cbdos/ble_transmitter.hpp"
 #include "BleShieldService.hpp"
+#include <algorithm>
 #include <cstdio>
+#include <memory>
 
 namespace cbdos {
 namespace ui {
 
 lv_obj_t* QuickSettingsPanel::panelObj = nullptr;
+lv_obj_t* QuickSettingsPanel::s_prevFocused = nullptr;
+lv_obj_t* QuickSettingsPanel::s_notifSection = nullptr;
+std::vector<lv_obj_t*> QuickSettingsPanel::s_groupControls;
+
+void QuickSettingsPanel::registerControl(lv_obj_t* obj) {
+    if (!obj || !lv_obj_is_valid(obj)) return;
+    lv_obj_add_event_cb(obj, key_esc_cb, LV_EVENT_KEY, nullptr);
+    lv_group_t* grp = lv_group_get_default();
+    if (grp) {
+        lv_group_add_obj(grp, obj);
+    }
+    s_groupControls.push_back(obj);
+}
+
+void QuickSettingsPanel::key_esc_cb(lv_event_t* e) {
+    if (lv_event_get_key(e) == LV_KEY_ESC) {
+        hide();
+    }
+}
 
 void QuickSettingsPanel::hide() {
     if (panelObj && lv_obj_is_valid(panelObj)) {
+        // Remover controles y restaurar foco síncronamente ANTES de lv_obj_delete_async
+        lv_group_t* grp = lv_group_get_default();
+        if (grp) {
+            for (lv_obj_t* obj : s_groupControls) {
+                if (obj && lv_obj_is_valid(obj)) {
+                    lv_group_remove_obj(obj);
+                }
+            }
+            if (s_prevFocused && lv_obj_is_valid(s_prevFocused)) {
+                lv_group_focus_obj(s_prevFocused);
+            }
+        }
+        s_groupControls.clear();
+        s_prevFocused = nullptr;
+        s_notifSection = nullptr;
+
         lv_obj_delete_async(panelObj);
+        panelObj = nullptr;
+    } else {
+        s_groupControls.clear();
+        s_prevFocused = nullptr;
+        s_notifSection = nullptr;
         panelObj = nullptr;
     }
 }
@@ -174,6 +217,10 @@ void QuickSettingsPanel::toggle() {
         return;
     }
 
+    lv_group_t* grp = lv_group_get_default();
+    s_prevFocused = grp ? lv_group_get_focused(grp) : nullptr;
+    s_groupControls.clear();
+
     const auto metrics = UiMetrics::current();
     auto& uiMgr = UIManager::getInstance();
     const auto hdrLayout = uiMgr.getResolvedHeaderLayout();
@@ -220,6 +267,7 @@ void QuickSettingsPanel::toggle() {
     lv_obj_set_style_shadow_width(btnClose, 0, 0);
     lv_obj_set_style_border_width(btnClose, 0, 0);
     lv_obj_add_event_cb(btnClose, mask_click_cb, LV_EVENT_CLICKED, NULL);
+    registerControl(btnClose);
 
     lv_obj_t* lblX = lv_label_create(btnClose);
     lv_label_set_text(lblX, LV_SYMBOL_CLOSE);
@@ -248,6 +296,7 @@ void QuickSettingsPanel::toggle() {
         lv_obj_add_state(swWifi, LV_STATE_CHECKED);
     }
     lv_obj_add_event_cb(swWifi, wifi_switch_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    registerControl(swWifi);
 
     // Fila 1b: Bluetooth LE Switch
     lv_obj_t* rowBle = lv_obj_create(panelObj);
@@ -274,16 +323,19 @@ void QuickSettingsPanel::toggle() {
         lv_obj_add_state(swBle, LV_STATE_DISABLED);
     }
     lv_obj_add_event_cb(swBle, ble_switch_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    registerControl(swBle);
 
     // Fila 2: Slider Volumen
-    createSliderRow(panelObj, LV_SYMBOL_AUDIO " Volumen",
+    lv_obj_t* sliderVol = createSliderRow(panelObj, LV_SYMBOL_AUDIO " Volumen",
                     0, 100, cbdos::audio::getVolume(),
                     volume_slider_cb);
+    registerControl(sliderVol);
 
     // Fila 3: Slider Brillo
-    createSliderRow(panelObj, LV_SYMBOL_EYE_OPEN " Brillo",
+    lv_obj_t* sliderBright = createSliderRow(panelObj, LV_SYMBOL_EYE_OPEN " Brillo",
                     10, 100, cbdos::display::getBrightness(),
                     brightness_slider_cb);
+    registerControl(sliderBright);
 
     // Fila 4: Selector Modo de Radio
     lv_obj_t* rowRadio = lv_obj_create(panelObj);
@@ -324,6 +376,7 @@ void QuickSettingsPanel::toggle() {
     lv_obj_set_style_text_font(ddRadio, &lv_font_montserrat_12, 0);
     lv_obj_set_style_border_color(ddRadio, DefaultTheme::getPrimaryAccent(), 0);
     lv_obj_add_event_cb(ddRadio, radio_mode_dropdown_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    registerControl(ddRadio);
 
     // Botón directo a Configuración de Radio
     lv_obj_t* btnOpenRadio = lv_button_create(panelObj);
@@ -332,14 +385,196 @@ void QuickSettingsPanel::toggle() {
     DefaultTheme::applyButton(btnOpenRadio, 8);
     lv_obj_set_style_bg_color(btnOpenRadio, lv_color_hex(0x0284C7), 0);
     lv_obj_add_event_cb(btnOpenRadio, [](lv_event_t* e) {
+        (void)e;
         QuickSettingsPanel::hide();
         AppRegistry::getInstance().open("config", "radio");
     }, LV_EVENT_CLICKED, NULL);
+    registerControl(btnOpenRadio);
 
     lv_obj_t* lblBtnOpen = lv_label_create(btnOpenRadio);
     lv_label_set_text(lblBtnOpen, "Configuración de Radio Integrada");
     lv_obj_set_style_text_font(lblBtnOpen, &lv_font_montserrat_12, 0);
     lv_obj_center(lblBtnOpen);
+
+    // Divisor y sección de Notificaciones
+    lv_obj_t* sep = lv_obj_create(panelObj);
+    lv_obj_set_width(sep, lv_pct(100));
+    lv_obj_set_height(sep, 1);
+    lv_obj_set_style_bg_color(sep, lv_color_hex(0x334155), 0);
+    lv_obj_set_style_bg_opa(sep, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(sep, 0, 0);
+    lv_obj_set_style_pad_all(sep, 0, 0);
+
+    s_notifSection = lv_obj_create(panelObj);
+    lv_obj_set_width(s_notifSection, lv_pct(100));
+    lv_obj_set_height(s_notifSection, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(s_notifSection, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(s_notifSection, 0, 0);
+    lv_obj_set_style_pad_all(s_notifSection, 0, 0);
+    lv_obj_set_style_pad_row(s_notifSection, 6, 0);
+    lv_obj_set_flex_flow(s_notifSection, LV_FLEX_FLOW_COLUMN);
+    DefaultTheme::disableScroll(s_notifSection);
+
+    cbdos::notifications::NotificationCenter::getInstance().markAllRead();
+    UIManager::getInstance().getHeaderBar().updateNotificationBadge();
+    refreshNotifications();
+
+    if (grp) {
+        lv_group_focus_obj(btnClose);
+    }
+}
+
+void QuickSettingsPanel::refreshNotifications() {
+    if (!panelObj || !lv_obj_is_valid(panelObj) || !s_notifSection || !lv_obj_is_valid(s_notifSection)) {
+        return;
+    }
+
+    // Remover del lv_group cualquier botón previo dentro de s_notifSection
+    lv_group_t* grp = lv_group_get_default();
+    auto removeDescendant = [grp](lv_obj_t* obj) {
+        if (!obj || !lv_obj_is_valid(obj)) return false;
+        lv_obj_t* p = lv_obj_get_parent(obj);
+        while (p) {
+            if (p == s_notifSection) {
+                if (grp) lv_group_remove_obj(obj);
+                return true;
+            }
+            p = lv_obj_get_parent(p);
+        }
+        return false;
+    };
+    s_groupControls.erase(
+        std::remove_if(s_groupControls.begin(), s_groupControls.end(), removeDescendant),
+        s_groupControls.end());
+
+    lv_obj_clean(s_notifSection);
+
+    auto& nc = cbdos::notifications::NotificationCenter::getInstance();
+    auto items = nc.getSnapshot();
+
+    // Cabecera de notificaciones + botón "Limpiar todo"
+    lv_obj_t* hdr = lv_obj_create(s_notifSection);
+    lv_obj_set_width(hdr, lv_pct(100));
+    lv_obj_set_height(hdr, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(hdr, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(hdr, 0, 0);
+    lv_obj_set_style_pad_all(hdr, 0, 0);
+    lv_obj_set_flex_flow(hdr, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(hdr, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    DefaultTheme::disableScroll(hdr);
+
+    char hdrText[48];
+    snprintf(hdrText, sizeof(hdrText), LV_SYMBOL_BELL " Notificaciones (%u)",
+             static_cast<unsigned>(items.size()));
+    lv_obj_t* lblHdr = lv_label_create(hdr);
+    lv_label_set_text(lblHdr, hdrText);
+    lv_obj_set_style_text_color(lblHdr, DefaultTheme::getTextColor(), 0);
+    lv_obj_set_style_text_font(lblHdr, &lv_font_montserrat_12, 0);
+
+    if (!items.empty()) {
+        lv_obj_t* btnClear = lv_button_create(hdr);
+        lv_obj_set_height(btnClear, 24);
+        lv_obj_set_style_bg_color(btnClear, lv_color_hex(0x334155), 0);
+        lv_obj_set_style_radius(btnClear, 6, 0);
+        lv_obj_set_style_border_width(btnClear, 0, 0);
+        lv_obj_set_style_shadow_width(btnClear, 0, 0);
+        lv_obj_set_style_pad_hor(btnClear, 8, 0);
+        lv_obj_add_event_cb(btnClear, [](lv_event_t* e) {
+            (void)e;
+            cbdos::notifications::NotificationCenter::getInstance().clearAll();
+            UIManager::getInstance().getHeaderBar().updateNotificationBadge();
+            QuickSettingsPanel::refreshNotifications();
+        }, LV_EVENT_CLICKED, nullptr);
+        registerControl(btnClear);
+
+        lv_obj_t* lblClear = lv_label_create(btnClear);
+        lv_label_set_text(lblClear, "Limpiar todo");
+        lv_obj_set_style_text_color(lblClear, lv_color_hex(0xE2E8F0), 0);
+        lv_obj_set_style_text_font(lblClear, &lv_font_montserrat_12, 0);
+        lv_obj_center(lblClear);
+    }
+
+    if (items.empty()) {
+        lv_obj_t* lblEmpty = lv_label_create(s_notifSection);
+        lv_label_set_text(lblEmpty, "Sin notificaciones");
+        lv_obj_set_style_text_color(lblEmpty, lv_color_hex(0x64748B), 0);
+        lv_obj_set_style_text_font(lblEmpty, &lv_font_montserrat_12, 0);
+        return;
+    }
+
+    for (const auto& item : items) {
+        lv_color_t borderCol = lv_color_hex(0x334155);
+        switch (item.priority) {
+            case cbdos::notifications::Priority::Critical:
+                borderCol = lv_color_hex(0xEF4444);
+                break;
+            case cbdos::notifications::Priority::High:
+                borderCol = lv_color_hex(0xF59E0B);
+                break;
+            case cbdos::notifications::Priority::Normal:
+                borderCol = DefaultTheme::getPrimaryAccent();
+                break;
+            case cbdos::notifications::Priority::Low:
+            default:
+                borderCol = lv_color_hex(0x475569);
+                break;
+        }
+
+        lv_obj_t* card = lv_button_create(s_notifSection);
+        lv_obj_set_width(card, lv_pct(100));
+        lv_obj_set_height(card, LV_SIZE_CONTENT);
+        lv_obj_set_style_bg_color(card, lv_color_hex(0x1E293B), 0);
+        lv_obj_set_style_border_color(card, borderCol, 0);
+        lv_obj_set_style_border_width(card, 1, 0);
+        lv_obj_set_style_border_side(card, LV_BORDER_SIDE_LEFT, 0);
+        lv_obj_set_style_radius(card, 8, 0);
+        lv_obj_set_style_pad_all(card, 8, 0);
+        lv_obj_set_style_pad_row(card, 2, 0);
+        lv_obj_set_style_shadow_width(card, 0, 0);
+        lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+
+        lv_obj_t* lblTitle = lv_label_create(card);
+        lv_obj_set_width(lblTitle, lv_pct(100));
+        lv_label_set_long_mode(lblTitle, LV_LABEL_LONG_WRAP);
+        lv_label_set_text(lblTitle, item.title.empty() ? "Aviso" : item.title.c_str());
+        lv_obj_set_style_text_color(lblTitle, lv_color_hex(0xF8FAFC), 0);
+        lv_obj_set_style_text_font(lblTitle, &lv_font_montserrat_12, 0);
+
+        if (!item.body.empty()) {
+            lv_obj_t* lblBody = lv_label_create(card);
+            lv_obj_set_width(lblBody, lv_pct(100));
+            lv_label_set_long_mode(lblBody, LV_LABEL_LONG_WRAP);
+            lv_label_set_text(lblBody, item.body.c_str());
+            lv_obj_set_style_text_color(lblBody, lv_color_hex(0x94A3B8), 0);
+            lv_obj_set_style_text_font(lblBody, &lv_font_montserrat_12, 0);
+        }
+
+        struct NotifClickCtx {
+            std::string id;
+            std::function<void()> onClick;
+        };
+        auto* ctx = new NotifClickCtx{item.id, item.onClick};
+        lv_obj_add_event_cb(card, [](lv_event_t* e) {
+            auto* c = static_cast<NotifClickCtx*>(lv_event_get_user_data(e));
+            if (!c) return;
+            auto cb = c->onClick;
+            std::string nid = c->id;
+            cbdos::notifications::NotificationCenter::getInstance().dismiss(nid);
+            UIManager::getInstance().getHeaderBar().updateNotificationBadge();
+            if (cb) {
+                QuickSettingsPanel::hide();
+                cb();
+            } else {
+                QuickSettingsPanel::refreshNotifications();
+            }
+        }, LV_EVENT_CLICKED, ctx);
+        lv_obj_add_event_cb(card, [](lv_event_t* e) {
+            delete static_cast<NotifClickCtx*>(lv_event_get_user_data(e));
+        }, LV_EVENT_DELETE, ctx);
+
+        registerControl(card);
+    }
 }
 
 } // namespace ui

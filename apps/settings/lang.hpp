@@ -132,6 +132,21 @@ enum class Key : uint16_t {
     SEC_BTN_LOCK_NOW,
     SEC_TOAST_PIN_SAVED,
     SEC_TOAST_POL_SAVED,
+    CFG_PERMISSIONS,
+    CFG_PERMISSIONS_SUB,
+    PERM_POLICY_ASK,
+    PERM_POLICY_PER_APP,
+    PERM_POLICY_BLOCKED,
+    PERM_IN_USE_FMT,
+    PERM_CUT_NOW,
+    PERM_NO_RULES,
+    PERM_RULE_ASK,
+    PERM_RULE_ALLOW,
+    PERM_RULE_DENY,
+    PERM_TOAST_POLICY,
+    PERM_TOAST_CUT,
+    PERM_TOAST_RULE_UPD,
+    PERM_TOAST_RULE_DEL,
     COUNT
 };
 
@@ -139,8 +154,8 @@ inline const char* tr(Key id) {
     bool isEn = (cbdos::lang::getLanguage() == cbdos::lang::Lang::EN);
     if (isEn) {
         switch (id) {
-            case Key::APP_CONFIG: return "Settings";
-            case Key::CFG_TITLE: return "Settings";
+            case Key::APP_CONFIG: return "Control Panel";
+            case Key::CFG_TITLE: return "Control Panel";
             case Key::CFG_SYS_POWER: return "System & Power";
             case Key::CFG_SYS_POWER_SUB: return "Shutdown, reboot, standby and auto-sleep";
             case Key::CFG_NET: return "Networks & Interfaces";
@@ -262,12 +277,27 @@ inline const char* tr(Key id) {
             case Key::SEC_BTN_LOCK_NOW: return "Lock Now";
             case Key::SEC_TOAST_PIN_SAVED: return "PIN saved";
             case Key::SEC_TOAST_POL_SAVED: return "Lock updated";
+            case Key::CFG_PERMISSIONS: return "Permissions & Privacy";
+            case Key::CFG_PERMISSIONS_SUB: return "Camera, Mic, HID, Network and JP1 access";
+            case Key::PERM_POLICY_ASK: return "Ask every time";
+            case Key::PERM_POLICY_PER_APP: return "Per app";
+            case Key::PERM_POLICY_BLOCKED: return "Blocked";
+            case Key::PERM_IN_USE_FMT: return "Active: %s";
+            case Key::PERM_CUT_NOW: return "Cut now";
+            case Key::PERM_NO_RULES: return "No saved native app rules";
+            case Key::PERM_RULE_ASK: return "Ask";
+            case Key::PERM_RULE_ALLOW: return "Allow";
+            case Key::PERM_RULE_DENY: return "Deny";
+            case Key::PERM_TOAST_POLICY: return "Policy updated";
+            case Key::PERM_TOAST_CUT: return "Active access revoked";
+            case Key::PERM_TOAST_RULE_UPD: return "Rule updated";
+            case Key::PERM_TOAST_RULE_DEL: return "Rule removed";
             default: break;
         }
     }
     switch (id) {
-        case Key::APP_CONFIG: return "Configuracion";
-        case Key::CFG_TITLE: return "Configuracion";
+        case Key::APP_CONFIG: return "Panel de Control";
+        case Key::CFG_TITLE: return "Panel de Control";
         case Key::CFG_SYS_POWER: return "Sistema y Energia";
         case Key::CFG_SYS_POWER_SUB: return "Apagado, reinicio, standby y auto-suspension";
         case Key::CFG_NET: return "Redes e Interfaces";
@@ -389,6 +419,21 @@ inline const char* tr(Key id) {
         case Key::SEC_BTN_LOCK_NOW: return "Bloquear Ahora";
         case Key::SEC_TOAST_PIN_SAVED: return "PIN guardado";
         case Key::SEC_TOAST_POL_SAVED: return "Bloqueo actualizado";
+        case Key::CFG_PERMISSIONS: return "Permisos y Privacidad";
+        case Key::CFG_PERMISSIONS_SUB: return "Acceso a Camara, Mic, HID, Red y JP1";
+        case Key::PERM_POLICY_ASK: return "Preguntar";
+        case Key::PERM_POLICY_PER_APP: return "Por app";
+        case Key::PERM_POLICY_BLOCKED: return "Bloqueado";
+        case Key::PERM_IN_USE_FMT: return "En uso: %s";
+        case Key::PERM_CUT_NOW: return "Cortar ahora";
+        case Key::PERM_NO_RULES: return "Sin reglas guardadas de apps nativas";
+        case Key::PERM_RULE_ASK: return "Preguntar";
+        case Key::PERM_RULE_ALLOW: return "Permitir";
+        case Key::PERM_RULE_DENY: return "Denegar";
+        case Key::PERM_TOAST_POLICY: return "Politica actualizada";
+        case Key::PERM_TOAST_CUT: return "Acceso activo cortado";
+        case Key::PERM_TOAST_RULE_UPD: return "Regla actualizada";
+        case Key::PERM_TOAST_RULE_DEL: return "Regla eliminada";
         default: break;
     }
     return "";

@@ -64,16 +64,22 @@ private:
     HeaderLayoutResolved resolveHeaderLayout() const;
     void rebuildHeaderRail();
     void updateHeaderForStack();
+    void updatePrivacyPill();
+    static void focusTargetDeleteCb(lv_event_t* e);
     void onThemeChanged(cbdos::theme::ThemeType theme, const cbdos::theme::ThemePalette& palette);
 
     lv_obj_t* m_rootScreen;
     lv_obj_t* m_contentContainer;
+    lv_obj_t* m_privacyPill;
+    lv_obj_t* m_privacyPillLabel;
     HeaderBar m_headerBar;
     HeaderLayoutPolicy m_headerLayoutPolicy;
     HeaderLayoutResolved m_headerLayoutResolved;
+    ViewMode m_currentViewMode;
     std::atomic<int8_t> m_pendingHeaderLayoutPolicy;
 
     std::vector<std::shared_ptr<BaseView>> m_viewStack;
+    std::vector<lv_obj_t*> m_focusStack;
     bool m_initialized;
 };
 

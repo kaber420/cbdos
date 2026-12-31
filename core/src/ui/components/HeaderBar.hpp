@@ -40,6 +40,8 @@ public:
 
     bool init(lv_obj_t* parent);
     void update();
+    void updateNotificationBadge();
+    void updatePrivacyIndicators();
     void updateKeyboardStatus();
     void updateBluetoothStatus();
     void onThemeChanged(cbdos::theme::ThemeType theme, const cbdos::theme::ThemePalette& palette);
@@ -70,6 +72,7 @@ public:
 
 private:
     static void eventHandler(lv_event_t* e);
+    static void privacyBadgeEventHandler(lv_event_t* e);
     static void railItemEventHandler(lv_event_t* e);
     static void backBtnEventHandler(lv_event_t* e);
     static void backBtnTimerCallback(lv_timer_t* t);
@@ -123,6 +126,9 @@ private:
     lv_obj_t* m_labelClock;
     lv_obj_t* m_labelEthernet;
     lv_obj_t* m_labelWifi;
+    lv_obj_t* m_labelBell;
+    lv_obj_t* m_badgeCam;
+    lv_obj_t* m_badgeMic;
     lv_obj_t* m_labelBluetooth;
     lv_obj_t* m_labelKeyboard;
     lv_obj_t* m_btnRightAction;

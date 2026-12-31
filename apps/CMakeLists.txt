@@ -21,6 +21,7 @@ set(APPS_SRCS
     "settings/pages/SecurityConfigView.cpp"
     "settings/pages/WallpaperConfigView.cpp"
     "settings/pages/ShellConfigView.cpp"
+    "settings/pages/PermissionsConfigView.cpp"
     "system/lua_runner/LuaRunnerView.cpp"
     "system/lua_runner/LuappView.cpp"
     "debug/lottie_test/LottieTestView.cpp"

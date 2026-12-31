@@ -28,7 +28,7 @@ static const char* const lang_es[] = {
     "", // 0x000F DEPRECATED (reservado TLV)
     "", // 0x0010 DEPRECATED (reservado TLV)
     "", // 0x0011 DEPRECATED (reservado TLV)
-    "Configuracion",                               // 0x0012 CFG_TITLE
+    "Panel de Control",                            // 0x0012 CFG_TITLE
     "", // 0x0013 DEPRECATED (reservado TLV)
     "", // 0x0014 DEPRECATED (reservado TLV)
     "", // 0x0015 DEPRECATED (reservado TLV)
@@ -269,7 +269,7 @@ static const char* const lang_en[] = {
     "", // 0x000F DEPRECATED (reservado TLV)
     "", // 0x0010 DEPRECATED (reservado TLV)
     "", // 0x0011 DEPRECATED (reservado TLV)
-    "Settings",
+    "Control Panel",
     "", // 0x0013 DEPRECATED (reservado TLV)
     "", // 0x0014 DEPRECATED (reservado TLV)
     "", // 0x0015 DEPRECATED (reservado TLV)

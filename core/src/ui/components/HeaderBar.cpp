@@ -6,6 +6,9 @@
 #include "cbdos/system.hpp"
 #include "cbdos/display.hpp"
 #include "cbdos/network.hpp"
+#include "cbdos/notifications.hpp"
+#include "cbdos/permissions.hpp"
+#include "cbdos/language.hpp"
 #include "cbdos/time.hpp"
 #include "cbdos/input.hpp"
 #include "cbdos/ble.hpp"
@@ -37,6 +40,9 @@ HeaderBar::HeaderBar()
       m_labelClock(nullptr),
       m_labelEthernet(nullptr),
       m_labelWifi(nullptr),
+      m_labelBell(nullptr),
+      m_badgeCam(nullptr),
+      m_badgeMic(nullptr),
       m_labelBluetooth(nullptr),
       m_labelKeyboard(nullptr),
       m_btnRightAction(nullptr),
@@ -258,6 +264,45 @@ bool HeaderBar::init(lv_obj_t* parent) {
     lv_obj_set_style_text_color(m_labelRightAction, DefaultTheme::getPrimaryAccent(), 0);
     lv_obj_center(m_labelRightAction);
 
+    m_labelBell = lv_label_create(m_rightBox);
+    lv_label_set_text(m_labelBell, LV_SYMBOL_BELL);
+    lv_obj_set_style_text_color(m_labelBell, lv_color_hex(0xFBBF24), 0);
+    lv_obj_set_style_text_font(m_labelBell, &lv_font_montserrat_16, 0);
+    lv_obj_set_style_pad_right(m_labelBell, 8, 0);
+#if !CBDOS_FEATURE_KIOSK_LOCK
+    lv_obj_add_flag(m_labelBell, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(m_labelBell, eventHandler, LV_EVENT_CLICKED, this);
+#endif
+    lv_obj_add_flag(m_labelBell, LV_OBJ_FLAG_HIDDEN);
+
+    auto createPrivacyBadge = [&](const char* text, uint32_t bgHex, cbdos::permissions::Capability cap) -> lv_obj_t* {
+        lv_obj_t* badge = lv_obj_create(m_rightBox);
+        lv_obj_remove_flag(badge, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_add_flag(badge, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_size(badge, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+        lv_obj_set_style_bg_color(badge, lv_color_hex(bgHex), 0);
+        lv_obj_set_style_bg_opa(badge, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_width(badge, 0, 0);
+        lv_obj_set_style_radius(badge, 6, 0);
+        lv_obj_set_style_pad_hor(badge, 6, 0);
+        lv_obj_set_style_pad_ver(badge, 2, 0);
+        lv_obj_set_style_margin_right(badge, 6, 0);
+        lv_obj_set_user_data(badge, reinterpret_cast<void*>(static_cast<uintptr_t>(cap)));
+        lv_obj_add_event_cb(badge, privacyBadgeEventHandler, LV_EVENT_CLICKED, this);
+
+        lv_obj_t* lbl = lv_label_create(badge);
+        lv_label_set_text(lbl, text);
+        lv_obj_set_style_text_color(lbl, lv_color_hex(0xFFFFFF), 0);
+        lv_obj_set_style_text_font(lbl, &lv_font_montserrat_12, 0);
+        lv_obj_center(lbl);
+
+        lv_obj_add_flag(badge, LV_OBJ_FLAG_HIDDEN);
+        return badge;
+    };
+
+    m_badgeCam = createPrivacyBadge("CAM", 0xDC2626, cbdos::permissions::Capability::Camera);
+    m_badgeMic = createPrivacyBadge("MIC", 0xEA580C, cbdos::permissions::Capability::Microphone);
+
     m_labelKeyboard = lv_label_create(m_rightBox);
     lv_label_set_text(m_labelKeyboard, LV_SYMBOL_KEYBOARD);
     lv_obj_set_style_text_color(m_labelKeyboard, lv_color_hex(0x00F5D4), 0); // Cian Cyberpunk
@@ -314,8 +359,72 @@ bool HeaderBar::init(lv_obj_t* parent) {
     lv_obj_add_flag(m_edgeHandle, LV_OBJ_FLAG_HIDDEN);
 
     m_timer = lv_timer_create(timerCallback, 15000, this);
+    updateNotificationBadge();
+    updatePrivacyIndicators();
     update();
     return true;
+}
+
+void HeaderBar::updatePrivacyIndicators() {
+    auto& pm = cbdos::permissions::PermissionManager::getInstance();
+    if (m_badgeCam && lv_obj_is_valid(m_badgeCam)) {
+        if (pm.isCapabilityInUse(cbdos::permissions::Capability::Camera)) {
+            lv_obj_remove_flag(m_badgeCam, LV_OBJ_FLAG_HIDDEN);
+        } else {
+            lv_obj_add_flag(m_badgeCam, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+    if (m_badgeMic && lv_obj_is_valid(m_badgeMic)) {
+        if (pm.isCapabilityInUse(cbdos::permissions::Capability::Microphone)) {
+            lv_obj_remove_flag(m_badgeMic, LV_OBJ_FLAG_HIDDEN);
+        } else {
+            lv_obj_add_flag(m_badgeMic, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+}
+
+void HeaderBar::privacyBadgeEventHandler(lv_event_t* e) {
+    auto* target = static_cast<lv_obj_t*>(lv_event_get_target(e));
+    if (!target) return;
+
+    auto cap = static_cast<cbdos::permissions::Capability>(
+        reinterpret_cast<uintptr_t>(lv_obj_get_user_data(target)));
+    cbdos::permissions::PermissionManager::getInstance().revokeActive(cap);
+
+    const bool isEn = (cbdos::lang::getLanguage() == cbdos::lang::Lang::EN);
+    cbdos::notifications::NotificationItem item;
+    item.id = std::string("priv_cut_") + cbdos::permissions::capabilityKey(cap);
+    item.title = isEn ? "Privacy cut" : "Acceso cortado";
+    if (cap == cbdos::permissions::Capability::Camera) {
+        item.body = isEn ? "Camera access revoked" : "Acceso a camara cortado";
+    } else if (cap == cbdos::permissions::Capability::Microphone) {
+        item.body = isEn ? "Microphone access revoked" : "Acceso a microfono cortado";
+    } else {
+        item.body = isEn ? "Access revoked" : "Acceso revocado";
+    }
+    item.sourceApp = "Permissions";
+    item.priority = cbdos::notifications::Priority::High;
+
+    cbdos::notifications::PushOptions opts;
+    opts.showToast = true;
+    opts.toastDurationMs = 2500;
+    cbdos::notifications::NotificationCenter::getInstance().push(item, opts);
+}
+
+void HeaderBar::updateNotificationBadge() {
+    if (!m_labelBell || !lv_obj_is_valid(m_labelBell)) return;
+
+    auto& nc = cbdos::notifications::NotificationCenter::getInstance();
+    size_t count = nc.getCount();
+    if (count == 0) {
+        lv_obj_add_flag(m_labelBell, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+
+    size_t unread = nc.getUnreadCount();
+    lv_obj_set_style_text_color(m_labelBell,
+        unread > 0 ? lv_color_hex(0xFBBF24) : lv_color_hex(0x94A3B8), 0);
+    lv_obj_remove_flag(m_labelBell, LV_OBJ_FLAG_HIDDEN);
 }
 
 void HeaderBar::timerCallback(lv_timer_t* t) {
@@ -1062,6 +1171,9 @@ void HeaderBar::applyRailVisualStyle() {
 #endif
         lv_obj_set_style_text_font(m_labelClock, clockFont, 0);
     }
+    if (m_labelBell && lv_obj_is_valid(m_labelBell)) lv_obj_set_style_pad_right(m_labelBell, 0, 0);
+    if (m_badgeCam && lv_obj_is_valid(m_badgeCam)) lv_obj_set_style_margin_right(m_badgeCam, 0, 0);
+    if (m_badgeMic && lv_obj_is_valid(m_badgeMic)) lv_obj_set_style_margin_right(m_badgeMic, 0, 0);
     if (m_labelKeyboard && lv_obj_is_valid(m_labelKeyboard)) lv_obj_set_style_pad_right(m_labelKeyboard, 0, 0);
     if (m_labelBluetooth && lv_obj_is_valid(m_labelBluetooth)) lv_obj_set_style_pad_right(m_labelBluetooth, 0, 0);
     if (m_labelEthernet && lv_obj_is_valid(m_labelEthernet)) lv_obj_set_style_pad_right(m_labelEthernet, 0, 0);
@@ -1188,6 +1300,9 @@ void HeaderBar::setLayoutMode(HeaderLayoutResolved layout, ViewMode mode) {
     if (m_labelClock && lv_obj_is_valid(m_labelClock)) {
         lv_obj_set_style_text_font(m_labelClock, &lv_font_montserrat_16, 0);
     }
+    if (m_labelBell && lv_obj_is_valid(m_labelBell)) lv_obj_set_style_pad_right(m_labelBell, 8, 0);
+    if (m_badgeCam && lv_obj_is_valid(m_badgeCam)) lv_obj_set_style_margin_right(m_badgeCam, 6, 0);
+    if (m_badgeMic && lv_obj_is_valid(m_badgeMic)) lv_obj_set_style_margin_right(m_badgeMic, 6, 0);
     if (m_labelKeyboard && lv_obj_is_valid(m_labelKeyboard)) lv_obj_set_style_pad_right(m_labelKeyboard, 8, 0);
     if (m_labelBluetooth && lv_obj_is_valid(m_labelBluetooth)) lv_obj_set_style_pad_right(m_labelBluetooth, 8, 0);
     if (m_labelEthernet && lv_obj_is_valid(m_labelEthernet)) lv_obj_set_style_pad_right(m_labelEthernet, 8, 0);

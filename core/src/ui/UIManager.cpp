@@ -1,5 +1,9 @@
 #include "UIManager.hpp"
 #include "modals/KerberosPromptModal.hpp"
+#include "modals/PermissionPromptModal.hpp"
+#include "modals/SystemModalCoordinator.hpp"
+#include "cbdos/notifications.hpp"
+#include "cbdos/permissions.hpp"
 #include "AppRegistry.hpp"
 #include "ShellLayoutManager.hpp"
 #include "desktop/AppDrawerView.hpp"
@@ -77,8 +81,11 @@ UIManager& UIManager::getInstance() {
 UIManager::UIManager()
     : m_rootScreen(nullptr),
       m_contentContainer(nullptr),
+      m_privacyPill(nullptr),
+      m_privacyPillLabel(nullptr),
       m_headerLayoutPolicy(HeaderLayoutPolicy::Auto),
       m_headerLayoutResolved(HeaderLayoutResolved::TopBar),
+      m_currentViewMode(ViewMode::Translucent),
       m_pendingHeaderLayoutPolicy(-1),
       m_initialized(false) {
 }
@@ -156,8 +163,16 @@ bool UIManager::init(lv_obj_t* rootScreen) {
         this->onThemeChanged(theme, pal);
     });
 
-    // 7. Inicializar gestor de energía
+    // 7. Inicializar gestor de energía y gestor de permisos
     cbdos::system::PowerManager::getInstance().init();
+    cbdos::permissions::PermissionManager::getInstance().init();
+    cbdos::permissions::PermissionManager::getInstance().setPromptHandler(
+        [](const cbdos::permissions::PermissionRequest& req,
+           bool allowRemember,
+           std::function<void(cbdos::permissions::GrantResult)> onResult) {
+            PermissionPromptModal::show(req, allowRemember, std::move(onResult));
+        }
+    );
 
     // 8. Cargar vista inicial según el perfil de compilación activo
 #if CBDOS_DEFAULT_VIEW == CBDOS_VIEW_TABLEHUB_KDS
@@ -198,6 +213,28 @@ void UIManager::update() {
 
     // Actualizar barra de estado
     m_headerBar.update();
+
+    // Drenado reactivo de notificaciones y toasts en hilo LVGL
+    auto& notifCenter = cbdos::notifications::NotificationCenter::getInstance();
+    auto pendingToasts = notifCenter.consumePendingToasts();
+    for (const auto& t : pendingToasts) {
+        showNotification(t.first.c_str(), t.second);
+    }
+    if (notifCenter.consumeDirty()) {
+        m_headerBar.updateNotificationBadge();
+        if (QuickSettingsPanel::isOpen()) {
+            QuickSettingsPanel::refreshNotifications();
+        }
+    }
+
+    // Drenado reactivo de indicadores de privacidad (1-Tap Emergency Cut)
+    if (cbdos::permissions::PermissionManager::getInstance().consumePrivacyDirty()) {
+        m_headerBar.updatePrivacyIndicators();
+        updatePrivacyPill();
+    }
+
+    // Coordinador de modales de sistema en lv_layer_top()
+    SystemModalCoordinator::getInstance().update();
 
     // Modal global de aprobacion FIDO2 / WebAuthn (si hay solicitud pendiente)
     KerberosPromptModal::update();
@@ -439,6 +476,8 @@ void UIManager::returnToRootView() {
 void UIManager::applyViewMode(ViewMode mode) {
     if (!m_contentContainer || !lv_obj_is_valid(m_contentContainer)) return;
 
+    m_currentViewMode = mode;
+
     int32_t screenWidth = 480;
     int32_t screenHeight = 800;
     lv_display_t* disp = lv_display_get_default();
@@ -463,6 +502,7 @@ void UIManager::applyViewMode(ViewMode mode) {
         lv_obj_set_size(m_contentContainer, screenWidth, screenHeight);
         lv_obj_set_style_bg_color(m_contentContainer, lv_color_hex(palette.bg), 0);
         lv_obj_set_style_bg_opa(m_contentContainer, LV_OPA_COVER, 0);
+        updatePrivacyPill();
         return;
     }
 
@@ -479,6 +519,7 @@ void UIManager::applyViewMode(ViewMode mode) {
             lv_obj_set_style_bg_color(m_contentContainer, lv_color_hex(palette.bg), 0);
             lv_obj_set_style_bg_opa(m_contentContainer, LV_OPA_COVER, 0);
         }
+        updatePrivacyPill();
         return;
     }
 
@@ -492,6 +533,7 @@ void UIManager::applyViewMode(ViewMode mode) {
             lv_obj_set_style_bg_opa(m_contentContainer, LV_OPA_COVER, 0);
         }
         m_headerBar.bringOverlayControlsToFront();
+        updatePrivacyPill();
         return;
     }
 
@@ -521,6 +563,85 @@ void UIManager::applyViewMode(ViewMode mode) {
         case ViewMode::Immersive:
             break;
     }
+    updatePrivacyPill();
+}
+
+void UIManager::updatePrivacyPill() {
+    auto& pm = cbdos::permissions::PermissionManager::getInstance();
+    const bool camInUse = pm.isCapabilityInUse(cbdos::permissions::Capability::Camera);
+    const bool micInUse = pm.isCapabilityInUse(cbdos::permissions::Capability::Microphone);
+    const bool shouldShow = (m_currentViewMode == ViewMode::Immersive) && (camInUse || micInUse);
+
+    if (!shouldShow) {
+        if (m_privacyPill && lv_obj_is_valid(m_privacyPill)) {
+            lv_obj_add_flag(m_privacyPill, LV_OBJ_FLAG_HIDDEN);
+        }
+        return;
+    }
+
+    if (!m_privacyPill || !lv_obj_is_valid(m_privacyPill)) {
+        lv_obj_t* layerTop = lv_layer_top();
+        if (!layerTop) return;
+
+        m_privacyPill = lv_obj_create(layerTop);
+        lv_obj_remove_flag(m_privacyPill, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_add_flag(m_privacyPill, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_size(m_privacyPill, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+        lv_obj_align(m_privacyPill, LV_ALIGN_TOP_RIGHT, -10, 10);
+        lv_obj_set_style_bg_color(m_privacyPill, lv_color_hex(camInUse ? 0xDC2626 : 0xEA580C), 0);
+        lv_obj_set_style_bg_opa(m_privacyPill, LV_OPA_90, 0);
+        lv_obj_set_style_border_color(m_privacyPill, lv_color_hex(0xFFFFFF), 0);
+        lv_obj_set_style_border_width(m_privacyPill, 1, 0);
+        lv_obj_set_style_radius(m_privacyPill, 12, 0);
+        lv_obj_set_style_pad_hor(m_privacyPill, 10, 0);
+        lv_obj_set_style_pad_ver(m_privacyPill, 4, 0);
+
+        m_privacyPillLabel = lv_label_create(m_privacyPill);
+        lv_obj_set_style_text_color(m_privacyPillLabel, lv_color_hex(0xFFFFFF), 0);
+        lv_obj_set_style_text_font(m_privacyPillLabel, &lv_font_montserrat_12, 0);
+
+        lv_obj_add_event_cb(m_privacyPill, [](lv_event_t* e) {
+            (void)e;
+            auto& perm = cbdos::permissions::PermissionManager::getInstance();
+            const bool cam = perm.isCapabilityInUse(cbdos::permissions::Capability::Camera);
+            const bool mic = perm.isCapabilityInUse(cbdos::permissions::Capability::Microphone);
+            if (cam) perm.revokeActive(cbdos::permissions::Capability::Camera);
+            if (mic) perm.revokeActive(cbdos::permissions::Capability::Microphone);
+
+            const bool isEn = (cbdos::lang::getLanguage() == cbdos::lang::Lang::EN);
+            cbdos::notifications::NotificationItem item;
+            item.id = "priv_cut_pill";
+            item.title = isEn ? "Privacy cut" : "Acceso cortado";
+            if (cam && mic) {
+                item.body = isEn ? "Camera & microphone revoked" : "Camara y microfono cortados";
+            } else if (cam) {
+                item.body = isEn ? "Camera access revoked" : "Acceso a camara cortado";
+            } else {
+                item.body = isEn ? "Microphone access revoked" : "Acceso a microfono cortado";
+            }
+            item.sourceApp = "Permissions";
+            item.priority = cbdos::notifications::Priority::High;
+            cbdos::notifications::PushOptions opts;
+            opts.showToast = true;
+            opts.toastDurationMs = 2500;
+            cbdos::notifications::NotificationCenter::getInstance().push(item, opts);
+        }, LV_EVENT_CLICKED, nullptr);
+    }
+
+    lv_obj_set_style_bg_color(m_privacyPill, lv_color_hex(camInUse ? 0xDC2626 : 0xEA580C), 0);
+    const bool isEn = (cbdos::lang::getLanguage() == cbdos::lang::Lang::EN);
+    std::string appName = camInUse
+        ? pm.getActiveAppName(cbdos::permissions::Capability::Camera)
+        : pm.getActiveAppName(cbdos::permissions::Capability::Microphone);
+    if (appName.empty()) appName = "App";
+    const char* resLabel = (camInUse && micInUse) ? "CAM/MIC" : (camInUse ? "CAM" : "MIC");
+    char pillBuf[64];
+    snprintf(pillBuf, sizeof(pillBuf), "%s %s %s", appName.c_str(), isEn ? "using" : "usando", resLabel);
+    if (m_privacyPillLabel && lv_obj_is_valid(m_privacyPillLabel)) {
+        lv_label_set_text(m_privacyPillLabel, pillBuf);
+    }
+    lv_obj_remove_flag(m_privacyPill, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_to_index(m_privacyPill, -1);
 }
 
 void UIManager::syncOrientation(ViewOrientation orientation) {
@@ -635,6 +756,17 @@ void UIManager::updateHeaderForStack() {
     }
 }
 
+void UIManager::focusTargetDeleteCb(lv_event_t* e) {
+    lv_obj_t* target = static_cast<lv_obj_t*>(lv_event_get_target(e));
+    if (!target) return;
+    auto& stack = UIManager::getInstance().m_focusStack;
+    for (lv_obj_t*& entry : stack) {
+        if (entry == target) {
+            entry = nullptr;
+        }
+    }
+}
+
 void UIManager::pushView(std::shared_ptr<BaseView> view) {
     if (!view) return;
 
@@ -643,6 +775,21 @@ void UIManager::pushView(std::shared_ptr<BaseView> view) {
     m_headerBar.showWifi(true);
 
     if (!m_viewStack.empty()) {
+        lv_group_t* grp = lv_group_get_default();
+        lv_obj_t* focused = grp ? lv_group_get_focused(grp) : nullptr;
+        if (m_focusStack.empty()) {
+            m_focusStack.resize(m_viewStack.size(), nullptr);
+        }
+        if (m_focusStack.back() && m_focusStack.back() != focused) {
+            lv_obj_remove_event_cb(m_focusStack.back(), focusTargetDeleteCb);
+        }
+        if (focused && lv_obj_is_valid(focused)) {
+            lv_obj_remove_event_cb(focused, focusTargetDeleteCb);
+            lv_obj_add_event_cb(focused, focusTargetDeleteCb, LV_EVENT_DELETE, nullptr);
+            m_focusStack.back() = focused;
+        } else {
+            m_focusStack.back() = nullptr;
+        }
         m_viewStack.back()->onHide();
     }
 
@@ -650,6 +797,7 @@ void UIManager::pushView(std::shared_ptr<BaseView> view) {
     syncOrientation(view->getViewOrientation());
 
     m_viewStack.push_back(view);
+    m_focusStack.push_back(nullptr);
 
     // 1. Adaptar HeaderBar y geometría según ViewMode
     applyViewMode(view->getViewMode());
@@ -688,6 +836,12 @@ void UIManager::popView(bool forceClose) {
         topView->onDestroy();
     }
     m_viewStack.pop_back();
+    if (!m_focusStack.empty()) {
+        if (m_focusStack.back()) {
+            lv_obj_remove_event_cb(m_focusStack.back(), focusTargetDeleteCb);
+        }
+        m_focusStack.pop_back();
+    }
 
     // Sincronizar inmediatamente la telemetría de radio en HeaderBar
     m_headerBar.updateBluetoothStatus();
@@ -714,6 +868,19 @@ void UIManager::popView(bool forceClose) {
         if (m_rootScreen && lv_obj_is_valid(m_rootScreen)) {
             lv_obj_update_layout(m_rootScreen);
         }
+
+        // Restaurar foco lv_group de la vista padre solo si no fue destruido en onShow()
+        if (!m_focusStack.empty() && m_focusStack.back()) {
+            lv_obj_t* target = m_focusStack.back();
+            m_focusStack.back() = nullptr;
+            lv_obj_remove_event_cb(target, focusTargetDeleteCb);
+            if (lv_obj_is_valid(target)) {
+                lv_group_t* grp = lv_group_get_default();
+                if (grp) {
+                    lv_group_focus_obj(target);
+                }
+            }
+        }
     }
 }
 
@@ -728,6 +895,12 @@ void UIManager::switchView(std::shared_ptr<BaseView> view) {
         v->onDestroy();
         m_viewStack.pop_back();
     }
+    for (lv_obj_t* entry : m_focusStack) {
+        if (entry) {
+            lv_obj_remove_event_cb(entry, focusTargetDeleteCb);
+        }
+    }
+    m_focusStack.clear();
 
     pushView(view);
 }

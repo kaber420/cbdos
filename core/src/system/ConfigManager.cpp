@@ -40,7 +40,7 @@ bool ConfigManager::clearLegacyConfig() {
 
 bool ConfigManager::clearAllNvs() {
     auto* backend = cbdos::persistence::getBackend();
-    const char* namespaces[] = {"cbdos_sys", "cbdos_wifi", "cbdos_eth", "cbdos_radio", "cbdos_time", "cbdos_lora", "cbdos_flrc", "wifi", "tablehub"};
+    const char* namespaces[] = {"cbdos_sys", "cbdos_wifi", "cbdos_eth", "cbdos_radio", "cbdos_time", "cbdos_lora", "cbdos_flrc", "cbdos_perm", "wifi", "tablehub"};
     if (backend) {
         for (const char* ns : namespaces) {
             if (backend->begin(ns, false)) {
