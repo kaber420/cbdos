@@ -17,6 +17,10 @@ Este documento es la **guía oficial de referencia para desarrolladores**. Aquí
 10. [cbdos::hid - Emulación USB HID (Teclado, Ratón y LEDs)](#10-cbdoshid---emulación-usb-hid-teclado-ratón-y-leds)
 11. [cbdos::ducky - Intérprete DuckyScript para BadUSB](#11-cbdosducky---intérprete-duckyscript-para-badusb)
 12. [Disparadores Tácticos Fuera de Banda (Radio + HID + Lua)](#12-disparadores-tácticos-fuera-de-banda-radio--hid--lua)
+13. [cbdos::notifications::NotificationCenter - Notificaciones y Toasts](#13-cbdosnotificationsnotificationcenter--notificaciones-y-toasts-globales)
+14. [cbdos::permissions::PermissionManager - Permisos y Corte de Emergencia](#14-cbdospermissionspermissionmanager--permisos-y-corte-de-emergencia)
+15. [cbdos::ui::SystemModalCoordinator - Modales Globales](#15-cbdosuisystemmodalcoordinator--modales-globales-en-lv_layer_top)
+16. [cbdos::security::LockService y cbdos::camera::CameraBroker](#16-cbdossecuritylockservice-y-cbdoscameracamerabroker)
 
 ---
 
@@ -441,5 +445,98 @@ tts Hola mundo, saludos desde CBDos
 Síntesis en memoria completada: 34560 muestras mono (16 kHz)
 Iniciando reproduccion DMA continua: 381024 bytes estéreo (44.1 kHz)
 ```
+
+---
+
+## 13. `cbdos::notifications::NotificationCenter` — Notificaciones y Toasts Globales
+Header: `#include "cbdos/notifications.hpp"`
+
+Servicio central thread-safe para emitir notificaciones persistentes en el Control Panel (`QuickSettingsPanel`) y toasts globales en `UIManager` (límite: `MAX_NOTIFICATIONS = 20`, `MAX_PENDING_TOASTS = 6`).
+
+```cpp
+#include "cbdos/notifications.hpp"
+
+cbdos::notifications::NotificationItem item;
+item.id = "sync.done";
+item.title = "Sincronización";
+item.body = "Datos actualizados";
+item.sourceApp = "MiApp";
+item.priority = cbdos::notifications::Priority::Normal;
+item.onClick = []() { /* acción opcional al tocar la notificación */ };
+
+cbdos::notifications::PushOptions opts;
+opts.showToast = true;
+opts.toastDurationMs = 3000;
+
+auto& nc = cbdos::notifications::NotificationCenter::getInstance();
+std::string id = nc.push(item, opts);
+
+// Gestión desde UI / Control Panel:
+// nc.dismiss(id);
+// nc.markAllRead();
+// nc.clearAll();
+// size_t unread = nc.getUnreadCount();
+```
+
+---
+
+## 14. `cbdos::permissions::PermissionManager` — Permisos y Corte de Emergencia
+Header: `#include "cbdos/permissions.hpp"`
+
+Controla el acceso por capacidad (`Capability::Camera`, `Microphone`, `Hid`, `Network`, `Jp1`) con políticas globales (`AskEveryTime`, `PerApp`, `Blocked`) persistidas en NVS (`cbdos_perm`) y registro de uso activo para el corte de emergencia (*1-Tap Emergency Cut*).
+
+```cpp
+#include "cbdos/permissions.hpp"
+
+using namespace cbdos::permissions;
+
+PermissionRequest req;
+req.capability = Capability::Microphone;
+req.appId = "recorder";
+req.appName = "Grabadora";
+req.origin = CallerOrigin::SystemNative;
+req.purpose = "Grabar audio desde micrófono";
+
+auto& pm = PermissionManager::getInstance();
+pm.requestAccess(req, [](GrantResult res) {
+    if (res == GrantResult::Allowed) {
+        uint32_t token = PermissionManager::getInstance().beginActiveUsage(
+            Capability::Microphone,
+            "Grabadora",
+            []() { /* detener captura inmediatamente si el usuario revoca */ }
+        );
+        // ... al finalizar:
+        // PermissionManager::getInstance().endActiveUsage(token);
+    }
+});
+```
+
+---
+
+## 15. `cbdos::ui::SystemModalCoordinator` — Modales Globales en `lv_layer_top()`
+Header: `#include "ui/modals/SystemModalCoordinator.hpp"`
+
+Arbitra colisiones entre modales de sistema por prioridad (`ModalPriority::Normal`, `High`, `Critical`), cierra el teclado virtual y restaura el foco `lv_group` al descartarse.
+
+```cpp
+#include "ui/modals/SystemModalCoordinator.hpp"
+
+cbdos::ui::SystemModalRequest req;
+req.id = "mi_modal_sistema";
+req.priority = cbdos::ui::ModalPriority::High;
+req.builder = [](lv_obj_t* layerTop, std::function<void()> onDone) -> lv_obj_t* {
+    lv_obj_t* box = lv_obj_create(layerTop);
+    // Configurar contenido y llamar onDone() al cerrar
+    return box;
+};
+cbdos::ui::SystemModalCoordinator::getInstance().enqueue(std::move(req));
+```
+
+---
+
+## 16. `cbdos::security::LockService` y `cbdos::camera::CameraBroker`
+- **`LockService` (`#include "cbdos/security.hpp"`):** Servicio de bloqueo por PIN (`Disabled`, `Lockscreen`, `SettingsOnly`) con persistencia en NVS `cbdos_sec`: `init()`, `isLocked()`, `lock()`, `unlock()`, `verifyPin()`, `getPolicy()`, `setPolicy()`.
+- **`CameraBroker` (`#include "cbdos/camera.hpp"`):** Arbitro único del sensor de cámara (`AccessMode::QrScanOnly`, `PreviewStream`, `StillPhoto`), integrado con `PermissionManager` para sesiones exclusivas y liberación segura.
+
 
 

@@ -5,15 +5,15 @@
         "awb":
         {
             "model": 0,
-            "min_red_gain_step": 0.34,
-            "min_blue_gain_step": 0.40,
-            "min_counted": 2000,
+            "min_red_gain_step": 0.02,
+            "min_blue_gain_step": 0.02,
+            "min_counted": 800,
             "range":
             {
                 "green":
                 {
-                    "max": 190,
-                    "min": 81
+                    "max": 210,
+                    "min": 35
                 },
                 "rg":
                 {
@@ -26,7 +26,7 @@
                     "min": 0.5368
                 }
             },
-            "green_luma_env": "dummy_awb_luma",
+            "green_luma_env": "ae.luma.avg",
             "green_luma_init": 91,
             "green_luma_step_ratio": 0.3
         },
@@ -45,15 +45,15 @@
             "anti_flicker":
             {
                 "mode": "part",
-                "ac_freq": 50
+                "ac_freq": 60
             },
             "f_n0": 0.32,
             "f_m0": 0.42,
             "luma_adjust":
             {
-                "target_low": 62,
-                "target_high": 105,
-                "target": 79,
+                "target_low": 90,
+                "target_high": 135,
+                "target": 110,
                 "low_threshold": 14,
                 "low_regions": 5,
                 "high_threshold": 239,

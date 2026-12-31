@@ -1,0 +1,184 @@
+# Especificación Técnica: ABI Nativa de CBDos (C Versionada + Shim C++) y Cargador en PSRAM
+
+**Estado:** Borrador Arquitectónico  
+**Plataforma Principal:** ESP32-P4 (`bsp/esp32_p4_jc4880`) — Arquitectura RISC-V con ejecución desde PSRAM  
+**Referencia de Inspiración:** Modelo de contenedor relocalizable e interfaces versionadas de `references/ESP32_P4_Launcher` (`papp_abi.h` / `lx_loader`), adaptado 100% a la arquitectura y subsistemas propios de CBDos.
+
+---
+
+## 1. Objetivo y Principios de Diseño
+
+Permitir que aplicaciones y herramientas de CBDos se compilen de forma independiente al firmware principal y se ejecuten directamente desde **PSRAM** cargándolas desde **MicroSD**, **USB** o **PC (Serial / Wi-Fi DevLink)** sin reflashear la memoria flash ni reiniciar el dispositivo.
+
+### Reglas inviolables
+1. **Frontera C pura en el binario (`cbdos_abi.h`):** Ningún `std::string`, `std::vector`, excepción C++, RTTI o `vtable` C++ cruza la frontera entre el firmware host (Flash) y la aplicación cargada (PSRAM).
+2. **Transparencia total en el código de la app (`cbdos_sdk_bridge.cpp`):** Las aplicaciones externas siguen incluyendo los headers públicos de `core/include/cbdos/*.hpp` y llamando a `cbdos::display::*`, `cbdos::storage::*`, `cbdos::network::*`, etc. El SDK de la app traduce esas llamadas C++ hacia la ABI en C de forma transparente.
+3. **Versionado hacia adelante:** Cada interfaz inicia con una cabecera `{ id, version, size }`. Las nuevas funciones solo se añaden al final de la estructura incrementando `version`, garantizando compatibilidad binaria con apps compiladas contra versiones anteriores del SO.
+4. **Cero dependencias de ESP-IDF en las apps:** Las apps se compilan únicamente contra `cbdos_abi.h`, el SDK de CBDos (`cbdos_sdk_bridge.cpp`) y el toolchain bare/newlib `riscv32-esp-elf`.
+5. **Rastreo y limpieza de recursos:** Todo recurso asignado por la app (PSRAM, SRAM DMA, archivos abiertos, tareas RTOS, mutexes, timers, widgets LVGL) queda registrado bajo el contexto de la app para ser reclamado limpiamente al salir o ante un cierre forzado.
+
+---
+
+## 2. Arquitectura General en Capas
+
+```
+┌────────────────────────────────────────────────────────────────────┐
+│  App Externa (.cbx en MicroSD / USB / RAM desde PC)                │
+│  Código fuente idéntico a apps/main/* (usa cbdos::* y LVGL 9.5)    │
+├────────────────────────────────────────────────────────────────────┤
+│  SDK Shim C++ (cbdos_sdk_bridge.cpp — compilado dentro de la app)  │
+│  Reconstruye std::string / std::vector en el heap propio de la app │
+├─────────────────────────── ABI C (PSRAM) ──────────────────────────┤
+│  Tabla de interfaces versionadas (cbdos_abi.h)                     │
+│  CB_SYS · CB_MEM · CB_LOG · CB_RTOS · CB_FS · CB_DISP · CB_INPT    │
+│  CB_UI  · CB_LVGL· CB_AUDI· CB_NET  · CB_BLE· CB_RADI · CB_USB ... │
+├─────────────────────────── Host (Flash) ───────────────────────────┤
+│  Cargador PSRAM (cbdos_loader) + Resource Tracker                  │
+│  Proveedores C -> cbdos::* (core/ + bsp/esp32_p4_jc4880/hal/)      │
+└────────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## 3. Contenedor Binario Relocalizable (`.cbx`)
+
+Inspirado en el formato `PAP2` de `papp_abi.h`, el archivo `.cbx` (CBDos Executable) empaqueta un `.elf` compilado con `-q` (preservando relocalizaciones) mediante una herramienta de PC (`cbx_pack.py`):
+
+```
+┌────────────────────────────────────────────────────────┐
+│ cbx_header_t (64 bytes)                                │  Magic "CBX1", versión, tamaños, CRCs, entry_off
+├────────────────────────────────────────────────────────┤
+│ Imagen SLOW (código + rodata + data -> PSRAM)          │  Mapeada como ejecutable tras writeback/icache inv
+├────────────────────────────────────────────────────────┤
+│ Imagen FAST opcional (código/datos críticos -> SRAM)   │  Para ISRs / audio / DSP con sección .cbx_fast
+├────────────────────────────────────────────────────────┤
+│ Tabla de relocalizaciones compactas RISC-V             │  ABS32, HI20, LO12_I/S, PCREL_HI20/LO12, DIFF32
+└────────────────────────────────────────────────────────┘
+```
+
+* **Dentro de la imagen SLOW** viven:
+  * El **Manifiesto (`cbx_manifest_t`)**: nombre de la app, ID, versión, autor, requisitos de RAM y flags de permisos (ej. red, USB, almacenamiento).
+  * La **Tabla de Imports (`cbx_import_t[]`)**: lista de interfaces (`id`, `min_version`, `required/optional`) que el cargador valida y rellena con los punteros reales del firmware host antes de ejecutar `main()`.
+* **`.bss`** no se almacena en el archivo; el cargador reserva su tamaño y lo pone a cero.
+
+### Flujo de carga en el ESP32-P4
+1. Validar cabecera (`CBX1`), versión de formato y CRC32 de imagen y relocalizaciones.
+2. Verificar compatibilidad de imports (`REQUIRED` debe existir con `version >= min_version`).
+3. Reservar memoria en PSRAM (vía `cbdos::mem::alloc_psram` alineada a caché) y en SRAM interna si `fast_image_size > 0`.
+4. Copiar imágenes desde MicroSD / USB / buffer de red (PC `run-ram`) y limpiar `.bss`.
+5. Aplicar relocalizaciones RISC-V (absolutas y cruces `SLOW ↔ FAST`).
+6. Escribir los punteros de las interfaces solicitadas en la tabla de imports de la app.
+7. Sincronizar caché de datos (`Cache_WriteBack_Addr`), mapear la región PSRAM como ejecutable e invalidar caché de instrucciones.
+8. Crear la tarea RTOS de la app bajo el `ResourceTracker`, ejecutar constructores C++ (`.init_array`) y llamar al punto de entrada.
+9. Al salir (o al forzar cierre), detener tareas hijas, liberar widgets/timers LVGL asociados y liberar archivos y memoria.
+
+---
+
+## 4. Diseño de la ABI en C (`cbdos_abi.h`)
+
+### 4.1 Cabecera común e Import Table
+
+```c
+#define CB_FOURCC(a, b, c, d) \
+    ((uint32_t)(a) | ((uint32_t)(b) << 8) | ((uint32_t)(c) << 16) | ((uint32_t)(d) << 24))
+
+typedef struct {
+    uint32_t id;       /* Ej. CB_FOURCC('C','F','S','1') */
+    uint16_t version;  /* Versión provista por el firmware host */
+    uint16_t size;     /* sizeof(struct) del proveedor para chequeo seguro */
+} cb_iface_hdr_t;
+
+typedef struct {
+    uint32_t id;
+    uint16_t min_version;
+    uint8_t  flags;    /* 0 = REQUIRED, 1 = OPTIONAL */
+    uint8_t  reserved;
+    const cb_iface_hdr_t* ptr; /* Rellenado por el loader antes de main() */
+} cb_import_t;
+```
+
+### 4.2 Mapa de Interfaces 1-a-1 con `core/include/cbdos/`
+
+| ID ABI | Subsistema CBDos (`core/include/cbdos/`) | Estrategia de Frontera C (1-a-1) |
+| :--- | :--- | :--- |
+| `CSYS` | `system.hpp`, `board_identity.hpp`, `time.hpp` | Versión de CBDos, `board_id`, `time_us`, epoch/NTP, salida controlada (`exit(code)`). |
+| `CMEM` | `memory.hpp` | `alloc_psram`, `realloc_psram`, `alloc_dma`, `alloc_internal`, `realloc_internal`, `free_mem` (rastreadas por app). |
+| `CLOG` | `log.hpp` | `write(level, tag, msg)` (formateado en el lado de la app con `vsnprintf` hacia la función C). |
+| `CRTO` | `rtos.hpp` | `createTask`, `deleteTask`, `sleepMs`, `createMutex`, `lockMutex`, `unlockMutex`, `deleteMutex` (registradas en el tracker). |
+| `CFST` | `storage.hpp` | `mountSd`, `unmountSd`, `isSdMounted`, `fileExists`, `deleteFile`, `copyFile`, `makeDir`, `getStats(type, &c_stats)`, `readFile`/`writeFile` con buffers C, `listDir(path, includeDeleted, cb, ctx)` + stream I/O (`open`/`read`/`write`/`seek`/`close` para hooks `stdio`). |
+| `CDIS` | `display.hpp` | `getCapabilities(&caps)`, `setBrightness`, `getBrightness`, `getFramebuffer`, `flush`, `lock`, `unlock`, `setOrientation`, `getOrientation`, `isLandscape` (1-a-1 directo). |
+| `CINP` | `input.hpp` | Eventos táctiles, teclado físico/USB HID y botones del sistema. |
+| `CUII` | `ui.hpp` + `BaseView` / `HeaderBar` | `showNotification`, `openDashboard`, `toggleQuickSettings`, registro de vista raíz en el contenedor de CBDos y ciclo de vida de la vista. |
+| `CLVG` | LVGL 9.5 (`LVGL_Port.cpp`) | Tabla curada/generada de símbolos LVGL 9.5 usados por las apps (`lv_obj_*`, `lv_label_*`, `lv_btn_*`, estilos, timers) para evitar duplicar ~600 KB de LVGL por app. |
+| `CAUD` | `audio.hpp` | `IAudioSink` (`init`, `deinit`, `write`, `setVolume`, `getVolume`, `setSampleRate`, `mute`, `playTone`) e `IAudioSource` (`init`, `deinit`, `read`, `setMicGain`, `getPeakLevel`). |
+| `CNET` | `network.hpp`, `http.hpp`, `socket.hpp` | `connectWifi`, `connectWifiStatic`, `disconnectWifi`, `getStatus`, `isConnected`, `getIpAddress(buf, len)`, `getRssi`, Ethernet stats/config y cliente HTTP/Sockets planos. |
+| `CBLE` | `ble.hpp` | Escaneo GAP, conexión/GATT y payloads BLE sin estructuras STL. |
+| `CRAD` | `radio.hpp`, `mesh/*`, `uart.hpp`, `gpio.hpp` | Interfaces opcionales (`OPTIONAL`) para módulos especializados (radio, mesh, UART, GPIO) según permisos del manifiesto. |
+| `CUSB` | `usb_manager.hpp`, `usb_host.hpp`, `hid.hpp` | Consulta de modo USB activo (`UsbManager`) y acceso controlado a HID/Host. |
+
+---
+
+## 5. El Shim C++ Transparente (`cbdos_sdk_bridge.cpp`)
+
+Para que el código de una app (por ejemplo, una vista en `apps/main/`) compile sin modificar sus llamadas a `cbdos::*`, el SDK de apps externas provee la implementación de los namespaces de `core/include/cbdos/`:
+
+### Ejemplo con un subsistema POD (`display.hpp`)
+```cpp
+// En cbdos_sdk_bridge.cpp (compilado dentro de la app .cbx)
+namespace cbdos::display {
+    void setBrightness(uint8_t percent) {
+        g_abi.disp->set_brightness(percent);
+    }
+    DisplayCaps getCapabilities() {
+        cb_display_caps_t c{};
+        g_abi.disp->get_capabilities(&c);
+        return DisplayCaps{c.width, c.height, c.has_hw_2d, c.target_fps, c.is_touch_supported};
+    }
+}
+```
+
+### Ejemplo con tipos STL (`storage.hpp`)
+```cpp
+// En cbdos_sdk_bridge.cpp (usa el heap propio de la app para std::vector / std::string)
+namespace cbdos::storage {
+    std::vector<FileEntry> listDir(const char* path, bool includeDeleted) {
+        std::vector<FileEntry> result;
+        g_abi.fs->list_dir(path, includeDeleted,
+            [](const cb_file_entry_t* e, void* ctx) {
+                auto* vec = static_cast<std::vector<FileEntry>*>(ctx);
+                FileEntry item;
+                item.name = e->name; // std::string asignado en el heap de la app
+                item.size = e->size;
+                item.isDirectory = e->is_directory;
+                item.isDeleted = e->is_deleted;
+                item.startCluster = e->start_cluster;
+                vec->push_back(std::move(item));
+            },
+            &result
+        );
+        return result;
+    }
+}
+```
+
+**Ventaja clave:** El mismo archivo fuente de una app puede compilarse:
+* **Estáticamente en Flash** (enlazando contra `core/src/` y `bsp/`).
+* **Dinámicamente en PSRAM (`.cbx`)** (enlazando contra `cbdos_sdk_bridge.cpp`).
+
+---
+
+## 6. Canales de Ejecución y Desarrollo Rápido
+
+Una vez implementado el cargador y la ABI, las apps `.cbx` podrán lanzarse desde tres orígenes usando el mismo loader en memoria:
+1. **MicroSD (`/sd/cbdos/apps/*.cbx`):** Listadas automáticamente en `AppRegistry` junto a las apps integradas.
+2. **USB Drive / MSC:** Ejecución directa de herramientas portables desde una memoria USB conectada al puerto Host del P4.
+3. **PC (DevLink Serial / Wi-Fi `run-ram`):** Envío directo del `.cbx` por USB o TCP a un buffer temporal en PSRAM para pruebas instantáneas sin desgastar la flash ni sacar la tarjeta SD.
+
+---
+
+## 7. Plan de Implementación por Fases (Propuesta)
+
+* **Fase 1 — Contenedor y Loader mínimo:** Definir `cbdos_abi.h` base (`CSYS`, `CMEM`, `CLOG`, `CRTO`), portar el relocalizador RISC-V para PSRAM en `bsp/esp32_p4_jc4880` y crear `cbx_pack.py`. Meta: ejecutar un "Hello World" desde MicroSD.
+* **Fase 2 — Subsistema de Almacenamiento y Pantalla:** Implementar `CFST` (`storage.hpp` + hooks `stdio`), `CDIS` (`display.hpp`) y `CINP` (`input.hpp`).
+* **Fase 3 — UI Nativa y LVGL 9.5:** Implementar `CUII` + `CLVG` (exportando LVGL 9.5 y `BaseView`/`HeaderBar`) y validar compilando una app real de `apps/main/` como `.cbx` externo.
+* **Fase 4 — Conectividad y Carga desde PC (`run-ram`):** Exponer `CAUD`, `CNET`, `CBLE` y añadir el endpoint de carga directa por Serial/Wi-Fi desde la PC.

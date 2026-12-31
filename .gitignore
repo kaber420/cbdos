@@ -57,6 +57,7 @@ notes/
 **/notes/
 docs/internal/
 **/docs/internal/
+plans/
 
 # --- Cartuchos y Emuladores Externos (Gestionados en Repo Separado / Releases) ---
 cartridges/

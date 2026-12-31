@@ -281,36 +281,44 @@ void PermissionManager::requestAccess(const PermissionRequest& req,
 
     PromptHandler handler;
     bool allowRemember = false;
+    bool hasImmediateResult = false;
+    GrantResult immediateResult = GrantResult::Denied;
 
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         GlobalPolicy pol = m_globalPolicies[capIndex(req.capability)];
 
         if (pol == GlobalPolicy::Blocked) {
-            onResult(GrantResult::BlockedByPolicy);
-            return;
-        }
-
-        if (req.origin == CallerOrigin::SystemNative && pol == GlobalPolicy::PerApp) {
+            immediateResult = GrantResult::BlockedByPolicy;
+            hasImmediateResult = true;
+        } else if (req.origin == CallerOrigin::SystemNative && pol == GlobalPolicy::PerApp) {
             const auto& vec = m_rules[capIndex(req.capability)];
             for (const auto& entry : vec) {
                 if (entry.appId == req.appId) {
                     if (entry.rule == AppRule::Allow) {
-                        onResult(GrantResult::Allowed);
-                        return;
-                    }
-                    if (entry.rule == AppRule::Deny) {
-                        onResult(GrantResult::Denied);
-                        return;
+                        immediateResult = GrantResult::Allowed;
+                        hasImmediateResult = true;
+                    } else if (entry.rule == AppRule::Deny) {
+                        immediateResult = GrantResult::Denied;
+                        hasImmediateResult = true;
                     }
                     break;
                 }
             }
-            allowRemember = true;
+            if (!hasImmediateResult) {
+                allowRemember = true;
+            }
         }
 
-        // Zero-Trust: LuaScript y External siempre requieren confirmación por sesión
-        handler = m_promptHandler;
+        if (!hasImmediateResult) {
+            // Zero-Trust: LuaScript y External siempre requieren confirmación por sesión
+            handler = m_promptHandler;
+        }
+    }
+
+    if (hasImmediateResult) {
+        onResult(immediateResult);
+        return;
     }
 
     if (!handler) {
