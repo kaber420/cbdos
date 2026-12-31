@@ -10,6 +10,23 @@ file(GLOB_RECURSE LUA_SRCS
     "src/services/lua/bindings/*.cpp"
 )
 
+set(TIC80_SRCS
+    "lib/tic80/src/core/core.c"
+    "lib/tic80/src/core/draw.c"
+    "lib/tic80/src/core/io.c"
+    "lib/tic80/src/core/sound.c"
+    "lib/tic80/src/tic.c"
+    "lib/tic80/src/cart.c"
+    "lib/tic80/src/tools.c"
+    "lib/tic80/src/fontmap.c"
+    "lib/tic80/src/tilesheet.c"
+    "lib/tic80/src/script.c"
+    "lib/tic80/src/api/lua.c"
+    "lib/tic80/src/api/luaapi.c"
+    "lib/tic80/src/api/parse_note.c"
+    "src/services/tic80/Tic80Runtime.cpp"
+)
+
 file(GLOB_RECURSE PICOTTS_SRCS
     "lib/picotts/lib/*.c"
     "lib/picotts/*.c"
@@ -121,6 +138,7 @@ set(CORE_SRCS
     "src/system/tts.cpp"
     ${HELIX_SRCS}
     ${LUA_SRCS}
+    ${TIC80_SRCS}
 )
 
 # PicoTTS: Solo si NO está en LITE y NO está en TABLEHUB (o si CONFIG_CBDOS_PROFILE_FULL está activo)
@@ -199,6 +217,9 @@ idf_component_register(
         "src/services/network"
         "src/services/lua"
         "lib/liblua"
+        "src/services/tic80"
+        "lib/tic80/include"
+        "lib/tic80/src"
         "lib/cjson"
         "src/terminal"
         "lib/libvterm/include"
@@ -225,6 +246,6 @@ idf_component_register(
 
 target_compile_options(${COMPONENT_LIB} PRIVATE -Wno-maybe-uninitialized -Wno-unused-but-set-variable -Wno-unused-variable -Wno-implicit-fallthrough -Wno-unused-function)
 
-target_compile_definitions(${COMPONENT_LIB} PUBLIC -DESP32 -DUSE_DEFAULT_STDLIB -DHELIX_LOGGING_ACTIVE=0 -DLUA_32BITS)
+target_compile_definitions(${COMPONENT_LIB} PUBLIC -DESP32 -DUSE_DEFAULT_STDLIB -DHELIX_LOGGING_ACTIVE=0 -DLUA_32BITS -DTIC_RUNTIME_STATIC -DTIC_BUILD_WITH_LUA=1 -DTIC80_FFT_UNSUPPORTED -DTIC80_LITE_NO_PNG)
 target_compile_options(${COMPONENT_LIB} PUBLIC -Wno-error -Wno-format -Wno-unused-variable)
 

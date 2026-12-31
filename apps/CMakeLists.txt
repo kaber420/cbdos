@@ -25,6 +25,7 @@ set(APPS_SRCS
     "settings/pages/SystemInfoView.cpp"
     "system/lua_runner/LuaRunnerView.cpp"
     "system/lua_runner/LuappView.cpp"
+    "system/tic80/Tic80View.cpp"
     "debug/lottie_test/LottieTestView.cpp"
     "debug/landscape_test/LandscapeTestView.cpp"
     "main/files/FileManagerView.cpp"

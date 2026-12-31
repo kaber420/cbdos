@@ -165,6 +165,9 @@ static void getFileIconAndColor(const std::string& name, bool isDir, const char*
     } else if (ext == ".lua") {
         *outIcon = LV_SYMBOL_FILE;
         *outColor = 0x06B6D4;
+    } else if (ext == ".tic") {
+        *outIcon = LV_SYMBOL_PLAY;
+        *outColor = 0x38B764;
     } else if (ext == ".txt" || ext == ".json" || ext == ".ini" || ext == ".enc" ||
                ext == ".log" || ext == ".csv" || ext == ".md" || ext == ".c" ||
                ext == ".h" || ext == ".cpp") {
@@ -1027,6 +1030,9 @@ void FileManagerView::openSelectedInActivePane() {
     } else if (ext == ".lua") {
         UIManager::showToast("Abriendo en Lua Runner...");
         AppRegistry::getInstance().open("lua", fullFilePath);
+    } else if (ext == ".tic") {
+        UIManager::showToast("Abriendo en TIC-80...");
+        AppRegistry::getInstance().open("tic80", fullFilePath);
     } else if (ext == ".mp3" || ext == ".wav" || ext == ".aac") {
         UIManager::showToast("Abriendo reproductor de musica...");
         AppRegistry::getInstance().open("music", fullFilePath);

@@ -7,7 +7,8 @@
     "srcDir": ".",
     "srcFilter": [
       "+<src/*>",
-      "+<lib/*>"
+      "+<lib/*>",
+      "-<lib/tic80/src/core/draw_dep.c>"
     ],
     "flags": [
       "-I include",
@@ -31,6 +32,9 @@
       "-I lib/picotts/lib",
       "-I src/services/lua",
       "-I lib/liblua",
+      "-I src/services/tic80",
+      "-I lib/tic80/include",
+      "-I lib/tic80/src",
       "-I lib/cjson",
       "-I src/ui/modals",
       "-I src/services/network",
@@ -45,7 +49,11 @@
       "-I src/ui/fonts",
       "-DESP32",
       "-DUSE_DEFAULT_STDLIB",
-      "-DHELIX_LOGGING_ACTIVE=0"
+      "-DHELIX_LOGGING_ACTIVE=0",
+      "-DTIC_RUNTIME_STATIC",
+      "-DTIC_BUILD_WITH_LUA=1",
+      "-DTIC80_FFT_UNSUPPORTED",
+      "-DTIC80_LITE_NO_PNG"
     ]
   }
 }
