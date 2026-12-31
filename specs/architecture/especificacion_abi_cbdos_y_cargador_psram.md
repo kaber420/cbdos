@@ -182,3 +182,54 @@ Una vez implementado el cargador y la ABI, las apps `.cbx` podrán lanzarse desd
 * **Fase 2 — Subsistema de Almacenamiento y Pantalla:** Implementar `CFST` (`storage.hpp` + hooks `stdio`), `CDIS` (`display.hpp`) y `CINP` (`input.hpp`).
 * **Fase 3 — UI Nativa y LVGL 9.5:** Implementar `CUII` + `CLVG` (exportando LVGL 9.5 y `BaseView`/`HeaderBar`) y validar compilando una app real de `apps/main/` como `.cbx` externo.
 * **Fase 4 — Conectividad y Carga desde PC (`run-ram`):** Exponer `CAUD`, `CNET`, `CBLE` y añadir el endpoint de carga directa por Serial/Wi-Fi desde la PC.
+
+---
+
+## 8. Modelo de Permisos, Proxies de Privacidad y Responsabilidad
+
+Para aplicaciones que solicitan acceso a periféricos sensibles (ej. un agente de IA por voz que requiere micrófono, audio y red), el cargador de CBDos implementa un modelo de permisos basado en capacidades (*capability-based*) sobre la tabla de imports:
+
+### 8.1 Detección y Autorización
+* Antes de ejecutar `main()`, el cargador inspecciona las interfaces solicitadas (en `cbx_manifest_t` / `cb_import_t[]` o en la tabla de imports de adaptadores externos):
+  * `CAUD` (micrófono / altavoz), `CNET` (red / internet), `CBLE` (Bluetooth), `CFST` (almacenamiento), `CUSB` (USB Host / HID), `CRAD` (radio / GPIO / UART).
+* Si la aplicación no cuenta con una decisión persistida en `/sd/cbdos/permissions/<app_id>.json`, CBDos presenta un modal nativo LVGL solicitando autorización explícita:
+  * **Permitir siempre** / **Solo esta vez** / **Denegar**.
+* Si el usuario deniega una interfaz `OPTIONAL`, el cargador inyecta `NULL`. Si se restringe una interfaz `REQUIRED`, se cancela el arranque o se entrega un proxy que retorna error/silencio de forma controlada.
+
+### 8.2 Proxies de Tiempo de Ejecución e Indicadores de Privacidad
+En lugar de entregar punteros crudos al hardware, el cargador envuelve las interfaces sensibles con proxies ligeros:
+* **Indicador activo en `HeaderBar`:** Al abrir o leer del micrófono (`IAudioSource`), el proxy notifica al shell para mostrar un indicador visual persistente de micrófono activo, evitando capturas silenciosas.
+* **Path-Jailing en `CFST`:** Por defecto, el acceso a archivos puede confinarse al directorio privado de la app (`/sd/cbdos/data/<app_id>/`), requiriendo permiso explícito adicional para acceder al resto de la MicroSD.
+* **Revocación en caliente:** Si el usuario revoca un permiso (ej. silenciar micrófono o cortar red desde QuickSettings), el proxy detiene el flujo de datos de inmediato sin provocar fallos en la app.
+* **Limpieza garantizada:** Al cerrar la app, el `ResourceTracker` libera automáticamente los streams de audio/micrófono, sockets y apaga los indicadores del `HeaderBar`.
+
+---
+
+## 9. Runtimes en PSRAM y Adaptadores de Ecosistemas Externos
+
+Gracias a que el ESP32-P4 permite ejecutar código RISC-V directamente desde PSRAM, los intérpretes, máquinas virtuales y capas de compatibilidad con otros ecosistemas pueden mantenerse **100% desacoplados del firmware Flash de CBDos**, viviendo en la MicroSD como módulos `.cbx` cargados bajo demanda:
+
+```
+Firmware Flash (CBDos) ──► Solo expone cbdos_abi.h + cargador .cbx
+                             │
+                             ├── /sd/cbdos/apps/*.cbx                → Apps nativas CBDos
+                             ├── /sd/cbdos/runtimes/wasm.cbx         → Apps .wasm (sandboxing estricto, portable P4/S3)
+                             ├── /sd/cbdos/runtimes/lua.cbx          → Scripts Lua externos
+                             ├── /sd/cbdos/runtimes/micropython.cbx  → Apps Python nativas + compat opcional `mpos/`
+                             └── /sd/cbdos/runtimes/papp_runner.cbx  → Adaptador opcional para apps `.papp` (P4 Launcher)
+```
+
+### Consideraciones por ecosistema
+* **WebAssembly (`WAMR` / `wasm3` en `.cbx`):** Opción recomendada cuando se requiere **aislamiento real (sandboxing)** y ejecución de código de terceros no confiable. Un módulo `.wasm` solo puede interactuar con el exterior a través de las *host-functions* autorizadas por el sistema de permisos, y el mismo bytecode `.wasm` puede ejecutarse tanto en ESP32-P4 como en ESP32-S3 (en S3 el runtime reside en Flash y el bytecode/heap en PSRAM).
+* **MicroPython (`.cbx` + capa opcional `mpos/`):** Compilado como port *embed/minimal* contra `cbdos_abi.h` (con bindings `lvgl` puenteados a `CLVG`). Las apps de MicroPythonOS escritas en Python + LVGL puro pueden ejecutarse mediante un paquete adaptador `mpos/` en Python separado en la MicroSD (`/sd/cbdos/compat/mpos/`). Los módulos C nativos precompilados para otra arquitectura (ej. Xtensa) no son compatibles sin recompilar.
+* **Apps de `ESP32_P4_Launcher` (`.papp` vía `papp_runner.cbx`):** Se ofrece únicamente como capa opcional de compatibilidad traduciendo `papp_abi.h` (`PAP2`) hacia `cbdos_abi.h` (incluyendo el paso por los proxies de permisos de CBDos). **Aviso de responsabilidad:** al ser binarios nativos externos desarrollados por terceros, CBDos solo ofrece la opción de ejecutarlos; una vez el usuario acepta ejecutar una app `.papp`, corre estrictamente bajo su propio riesgo y responsabilidad.
+
+---
+
+## 10. Seguridad y Aislamiento de Hardware (PMP en ESP32-P4 vs. WASM)
+
+| Nivel de Aislamiento | Mecanismo | Alcance y Límites |
+| :--- | :--- | :--- |
+| **Nivel 1 — Proxies de ABI (Base)** | Tabla de imports + wrappers de permisos (`cbdos_abi.h`). | Controla permisos, privacidad (`HeaderBar`), path-jailing y revocación en caliente para apps bien comportadas (`.cbx`, `.papp`, scripts). Sin aislamiento de memoria hardware, un binario nativo malicioso podría intentar acceder directamente a memoria o registros MMIO. |
+| **Nivel 2 — Sandboxing por Software (WASM)** | Memoria lineal acotada + validación de bytecode (`WAMR` / `wasm3`). | **Aislamiento estricto** sin complejidad de kernel: una app `.wasm` no puede leer ni escribir memoria del SO ni tocar registros MMIO directamente; solo llama a las funciones autorizadas por permisos. Recomendado para plugins y apps de terceros no confiables. |
+| **Nivel 3 — PMP Hardware RISC-V (Fase Futura en P4)** | *Physical Memory Protection* (PMP) + ejecución de apps en `U-mode` (modo usuario). | El núcleo RISC-V del ESP32-P4 cuenta con registros PMP en hardware que permiten definir regiones de memoria con permisos `R/W/X` por tarea. Ejecutando la app en `U-mode` con reglas PMP, el silicio bloquea con una excepción (*Access Fault*) cualquier acceso no autorizado a Flash del SO, SRAM del kernel o registros MMIO (I2S, Wi-Fi, bóveda), obligando a pasar por syscalls (`ecall`) hacia la ABI en `M-mode`. |

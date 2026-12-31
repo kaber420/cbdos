@@ -126,11 +126,11 @@ void yieldTask() {
 }
 
 size_t getFreeHeap() {
-    return heap_caps_get_free_size(MALLOC_CAP_DEFAULT);
+    return heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
 }
 
 size_t getTotalHeap() {
-    return heap_caps_get_total_size(MALLOC_CAP_DEFAULT);
+    return heap_caps_get_total_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
 }
 
 
