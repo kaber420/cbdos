@@ -34,6 +34,7 @@ namespace bsp {
     void initStorageBackend();
     void initAudioBackendP4();
     void initCameraBackendP4();
+    void initHwJpegDecoderP4();
     void initUartBackendP4();
     void initGpioBackendP4();
     void initMeshTransportP4();
@@ -173,6 +174,7 @@ extern "C" void app_main(void) {
 
     // 6. Inicializar Sistema de Interfaz Gráfica Universal
     if (LVGL_Port::getInstance().lock()) {
+        cbdos::bsp::initHwJpegDecoderP4();
         cbdos::ui::AppRegistry::getInstance().addAppProvider(cbdos::apps::registerAllApps);
         if (!cbdos::ui::init()) {
             cbdos::system::log(cbdos::system::LogLevel::Error, TAG, "Error inicializando UI Core");
