@@ -177,5 +177,19 @@ namespace ethernet {
     constexpr int PIN_RXD1 = -1;
 }
 
+// 11. Camara (MIPI-CSI / DVP)
+namespace camera {
+    constexpr bool HAS_CAMERA = false;
+    constexpr const char* BUS = "none";
+    constexpr int I2C_PORT = -1;
+    constexpr uint32_t SCCB_FREQ = 0;
+    constexpr int LANES = 0;
+    constexpr int PIN_SDA = -1;
+    constexpr int PIN_SCL = -1;
+    constexpr int PIN_RESET = -1;
+    constexpr int PIN_PWDN = -1;
+    constexpr int PIN_XCLK = -1;
+}
+
 } // namespace board
 } // namespace cbdos
