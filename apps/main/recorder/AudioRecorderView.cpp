@@ -1,5 +1,8 @@
 #include "AudioRecorderView.hpp"
+#include "UIManager.hpp"
 #include "cbdos/audio.hpp"
+#include "cbdos/language.hpp"
+#include "cbdos/permissions.hpp"
 #include "cbdos/storage.hpp"
 #include "cbdos/time.hpp"
 #include "cbdos/system.hpp"
@@ -105,6 +108,7 @@ bool AudioRecorderView::onCreate(lv_obj_t* parent) {
 }
 
 void AudioRecorderView::onDestroy() {
+    *m_alive = false;
     if (m_updateTimer) {
         lv_timer_delete(m_updateTimer);
         m_updateTimer = nullptr;
@@ -112,6 +116,7 @@ void AudioRecorderView::onDestroy() {
     if (cbdos::audio::isRecording()) {
         cbdos::audio::recordStop();
     }
+    m_wasRecording = false;
     BaseView::onDestroy();
 }
 
@@ -220,49 +225,107 @@ void AudioRecorderView::renderHistoryList() {
     }
 }
 
+void AudioRecorderView::syncStoppedUi(const char* statusText) {
+    m_wasRecording = false;
+    if (m_statusLabel && lv_obj_is_valid(m_statusLabel) && statusText) {
+        lv_label_set_text(m_statusLabel, statusText);
+    }
+    if (m_recordBtnLabel && lv_obj_is_valid(m_recordBtnLabel)) {
+        lv_label_set_text(m_recordBtnLabel, LV_SYMBOL_PLAY);
+    }
+    if (m_recordBtn && lv_obj_is_valid(m_recordBtn)) {
+        lv_obj_set_style_bg_color(m_recordBtn, lv_color_hex(0xEF4444), 0);
+    }
+    if (m_vuBar && lv_obj_is_valid(m_vuBar)) {
+        lv_bar_set_value(m_vuBar, 0, LV_ANIM_OFF);
+    }
+
+    // Refrescar historial
+    scanRecordings();
+    renderHistoryList();
+}
+
+void AudioRecorderView::startRecordingInternal() {
+    // Diagnóstico previo: verificar montaje de storage
+    if (!cbdos::storage::isSdMounted()) {
+        cbdos::system::log(cbdos::system::LogLevel::Warn, "AudioRecorder", "MicroSD no montada, intentando montar...");
+        cbdos::storage::mountSd();
+    }
+
+    cbdos::storage::makeDir("/sdcard/recordings");
+
+    time_t now = ::time(nullptr);
+    struct tm timeinfo;
+    localtime_r(&now, &timeinfo);
+    char filename[64];
+    snprintf(filename, sizeof(filename), "/sdcard/recordings/memo_%02d%02d%02d_%02d%02d%02d.wav",
+             (timeinfo.tm_year + 1900) % 100, timeinfo.tm_mon + 1, timeinfo.tm_mday,
+             timeinfo.tm_hour, timeinfo.tm_min, timeinfo.tm_sec);
+
+    cbdos::audio::RecordConfig cfg;
+    cfg.sampleRate = 44100; // 44.1 kHz HD
+    cfg.channels = 2;       // 2 canales estéreo
+    cfg.bitsPerSample = 16;
+    cfg.micGainDb = 24;     // Ganancia calibrada
+
+    if (cbdos::audio::recordStart(filename, cfg)) {
+        m_wasRecording = true;
+        if (m_statusLabel && lv_obj_is_valid(m_statusLabel)) {
+            lv_label_set_text(m_statusLabel, "🔴 Grabando (44.1 kHz HD)...");
+        }
+        if (m_recordBtnLabel && lv_obj_is_valid(m_recordBtnLabel)) {
+            lv_label_set_text(m_recordBtnLabel, LV_SYMBOL_STOP);
+        }
+        if (m_recordBtn && lv_obj_is_valid(m_recordBtn)) {
+            lv_obj_set_style_bg_color(m_recordBtn, lv_color_hex(0x991B1B), 0);
+        }
+    } else if (m_statusLabel && lv_obj_is_valid(m_statusLabel)) {
+        lv_label_set_text(m_statusLabel, "Error iniciando grabación");
+    }
+}
+
 void AudioRecorderView::toggleRecord() {
     if (cbdos::audio::isRecording()) {
         // Detener grabación
         cbdos::audio::recordStop();
-        lv_label_set_text(m_statusLabel, "Grabación guardada");
-        lv_label_set_text(m_recordBtnLabel, LV_SYMBOL_PLAY);
-        lv_obj_set_style_bg_color(m_recordBtn, lv_color_hex(0xEF4444), 0);
-        lv_bar_set_value(m_vuBar, 0, LV_ANIM_OFF);
-
-        // Refrescar historial
-        scanRecordings();
-        renderHistoryList();
-    } else {
-        // Diagnóstico previo: verificar montaje de storage
-        if (!cbdos::storage::isSdMounted()) {
-            cbdos::system::log(cbdos::system::LogLevel::Warn, "AudioRecorder", "MicroSD no montada, intentando montar...");
-            cbdos::storage::mountSd();
-        }
-
-        cbdos::storage::makeDir("/sdcard/recordings");
-
-        time_t now = ::time(nullptr);
-        struct tm timeinfo;
-        localtime_r(&now, &timeinfo);
-        char filename[64];
-        snprintf(filename, sizeof(filename), "/sdcard/recordings/memo_%02d%02d%02d_%02d%02d%02d.wav",
-                 (timeinfo.tm_year + 1900) % 100, timeinfo.tm_mon + 1, timeinfo.tm_mday,
-                 timeinfo.tm_hour, timeinfo.tm_min, timeinfo.tm_sec);
-
-        cbdos::audio::RecordConfig cfg;
-        cfg.sampleRate = 44100; // 44.1 kHz HD
-        cfg.channels = 2;       // 2 canales estéreo
-        cfg.bitsPerSample = 16;
-        cfg.micGainDb = 24;     // Ganancia calibrada
-
-        if (cbdos::audio::recordStart(filename, cfg)) {
-            lv_label_set_text(m_statusLabel, "🔴 Grabando (44.1 kHz HD)...");
-            lv_label_set_text(m_recordBtnLabel, LV_SYMBOL_STOP);
-            lv_obj_set_style_bg_color(m_recordBtn, lv_color_hex(0x991B1B), 0);
-        } else {
-            lv_label_set_text(m_statusLabel, "Error iniciando grabación");
-        }
+        syncStoppedUi("Grabación guardada");
+        return;
     }
+
+    const bool isEn = (cbdos::lang::getLanguage() == cbdos::lang::Lang::EN);
+    cbdos::permissions::PermissionRequest req;
+    req.capability = cbdos::permissions::Capability::Microphone;
+    req.appId = "recorder";
+    req.appName = isEn ? "Recorder" : "Grabadora";
+    req.origin = cbdos::permissions::CallerOrigin::SystemNative;
+    req.purpose = isEn ? "Record voice memo to MicroSD" : "Grabar nota de voz en la MicroSD";
+    req.scopeLabel = isEn ? "Live audio capture" : "Captura de audio en vivo";
+
+    std::shared_ptr<bool> alive = m_alive;
+    cbdos::permissions::PermissionManager::getInstance().requestAccess(
+        req,
+        [this, alive, isEn](cbdos::permissions::GrantResult res) {
+            if (!alive || !*alive) return;
+
+            if (res == cbdos::permissions::GrantResult::Allowed) {
+                startRecordingInternal();
+            } else if (res == cbdos::permissions::GrantResult::BlockedByPolicy) {
+                const char* msg = isEn ? "Microphone blocked in Control Panel"
+                                       : "Micrófono bloqueado en Panel de Control";
+                if (m_statusLabel && lv_obj_is_valid(m_statusLabel)) {
+                    lv_label_set_text(m_statusLabel, msg);
+                }
+                UIManager::showToast(msg);
+            } else {
+                const char* msg = isEn ? "Microphone permission denied"
+                                       : "Permiso de micrófono denegado";
+                if (m_statusLabel && lv_obj_is_valid(m_statusLabel)) {
+                    lv_label_set_text(m_statusLabel, msg);
+                }
+                UIManager::showToast(msg);
+            }
+        }
+    );
 }
 
 void AudioRecorderView::playRecording(const std::string& path) {
@@ -287,6 +350,7 @@ void AudioRecorderView::timerCb(lv_timer_t* timer) {
     if (!view) return;
 
     if (cbdos::audio::isRecording()) {
+        view->m_wasRecording = true;
         uint32_t ms = cbdos::audio::getRecordDurationMs();
         uint32_t totalSec = ms / 1000;
         uint32_t sec = totalSec % 60;
@@ -303,8 +367,14 @@ void AudioRecorderView::timerCb(lv_timer_t* timer) {
         if (vuVal > 100) vuVal = 100;
         lv_bar_set_value(view->m_vuBar, vuVal, LV_ANIM_OFF);
     } else {
-        // Vúmetro en reposo
-        lv_bar_set_value(view->m_vuBar, 0, LV_ANIM_OFF);
+        if (view->m_wasRecording) {
+            const bool isEn = (cbdos::lang::getLanguage() == cbdos::lang::Lang::EN);
+            view->syncStoppedUi(isEn ? "Recording stopped by privacy"
+                                     : "Grabación cortada por privacidad");
+        } else {
+            // Vúmetro en reposo
+            lv_bar_set_value(view->m_vuBar, 0, LV_ANIM_OFF);
+        }
     }
 }
 

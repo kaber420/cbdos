@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cbdos/audio.hpp"
+#include <atomic>
 #include <string>
 #include <cstdio>
 #include <cstdint>
@@ -32,6 +33,7 @@ private:
 
     static void recordingTask(void* param);
     void runRecording();
+    void releasePermissionUsage();
     bool writeWavHeader(FILE* f, const RecordConfig& cfg, uint32_t dataBytes);
 
     RecordConfig m_config;
@@ -47,6 +49,7 @@ private:
 
     cbdos::rtos::TaskHandle m_taskHandle = nullptr;
     cbdos::rtos::MutexHandle m_mutex = nullptr;
+    std::atomic<uint32_t> m_permUsageToken{0};
 };
 
 } // namespace audio

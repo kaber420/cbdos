@@ -1,4 +1,5 @@
 #include "WavRecorder.hpp"
+#include "cbdos/permissions.hpp"
 #include "cbdos/log.hpp"
 #include "cbdos/memory.hpp"
 #include <cstring>
@@ -85,6 +86,12 @@ bool WavRecorder::writeWavHeader(FILE* f, const RecordConfig& cfg, uint32_t data
 bool WavRecorder::start(const char* filepath, const RecordConfig& cfg) {
     if (!filepath || m_isRecording) return false;
 
+    if (cbdos::permissions::PermissionManager::getInstance().getGlobalPolicy(
+            cbdos::permissions::Capability::Microphone) == cbdos::permissions::GlobalPolicy::Blocked) {
+        CBD_LOG_W(TAG, "Grabación bloqueada por política global de micrófono");
+        return false;
+    }
+
     if (!cbdos::rtos::lockMutex(m_mutex, 1000)) {
         return false;
     }
@@ -141,9 +148,17 @@ bool WavRecorder::start(const char* filepath, const RecordConfig& cfg) {
         m_file = nullptr;
         m_isRecording = false;
         audioSrc->deinit();
+        releasePermissionUsage();
         cbdos::rtos::unlockMutex(m_mutex);
         return false;
     }
+
+    uint32_t token = cbdos::permissions::PermissionManager::getInstance().beginActiveUsage(
+        cbdos::permissions::Capability::Microphone,
+        "Grabadora",
+        [this]() { this->stop(); }
+    );
+    m_permUsageToken.store(token, std::memory_order_release);
 
     cbdos::rtos::unlockMutex(m_mutex);
     CBD_LOG_I(TAG, "Grabación iniciada en: %s (%lu Hz, %d ch, %d bits)",
@@ -171,9 +186,17 @@ void WavRecorder::stop() {
     }
 }
 
+void WavRecorder::releasePermissionUsage() {
+    uint32_t token = m_permUsageToken.exchange(0, std::memory_order_acq_rel);
+    if (token != 0) {
+        cbdos::permissions::PermissionManager::getInstance().endActiveUsage(token);
+    }
+}
+
 void WavRecorder::recordingTask(void* param) {
     auto* self = static_cast<WavRecorder*>(param);
     self->runRecording();
+    self->releasePermissionUsage();
     self->m_isRecording = false;
     self->m_taskHandle = nullptr;
     cbdos::rtos::deleteTask(nullptr);

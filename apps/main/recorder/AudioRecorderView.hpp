@@ -1,6 +1,7 @@
 #pragma once
 
 #include "BaseView.hpp"
+#include <memory>
 #include <vector>
 #include <string>
 
@@ -26,6 +27,8 @@ private:
     void scanRecordings();
     void renderHistoryList();
     void toggleRecord();
+    void startRecordingInternal();
+    void syncStoppedUi(const char* statusText);
     void playRecording(const std::string& path);
     void deleteRecording(const std::string& path);
 
@@ -47,6 +50,8 @@ private:
     std::vector<AudioRecordItem> m_recordings;
     std::string m_currentPlayingPath;
     bool m_isPlaying = false;
+    bool m_wasRecording = false;
+    std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
 };
 
 } // namespace ui
