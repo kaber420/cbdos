@@ -67,6 +67,7 @@ set(CORE_SRCS
     "src/system/ConfigManager.cpp"
     "src/system/NotificationCenter.cpp"
     "src/system/PermissionManager.cpp"
+    "src/system/CameraBroker.cpp"
     "src/system/language.cpp"
     "src/system/PowerManager.cpp"
     "src/system/usb_manager.cpp"

@@ -203,6 +203,20 @@ def main():
     eth_crs_dv = eth_pins.get("crs_dv", -1)
     eth_rxd0 = eth_pins.get("rxd0", -1)
     eth_rxd1 = eth_pins.get("rxd1", -1)
+
+    # Camara (MIPI-CSI / DVP)
+    has_camera = "camera" in devices
+    cam = devices.get("camera", {})
+    cam_bus = cam.get("bus", "none") if has_camera else "none"
+    cam_i2c_port = cam.get("i2c_port", touch_port) if has_camera else -1
+    cam_sccb_freq = cam.get("sccb_freq", 100000) if has_camera else 0
+    cam_lanes = cam.get("lanes", 2) if has_camera else 0
+    cam_pins = cam.get("pins", {}) if has_camera else {}
+    cam_sda = cam_pins.get("sda", -1)
+    cam_scl = cam_pins.get("scl", -1)
+    cam_reset = cam_pins.get("reset", -1)
+    cam_pwdn = cam_pins.get("pwdn", -1)
+    cam_xclk = cam_pins.get("xclk", -1)
     
     # Generacion del Header C++
     header_content = f"""// AUTO-GENERATED FILE. DO NOT EDIT.
@@ -382,6 +396,20 @@ namespace ethernet {{
     constexpr int PIN_CRS_DV = {eth_crs_dv};
     constexpr int PIN_RXD0 = {eth_rxd0};
     constexpr int PIN_RXD1 = {eth_rxd1};
+}}
+
+// 11. Camara (MIPI-CSI / DVP)
+namespace camera {{
+    constexpr bool HAS_CAMERA = {'true' if has_camera else 'false'};
+    constexpr const char* BUS = "{cam_bus}";
+    constexpr int I2C_PORT = {cam_i2c_port};
+    constexpr uint32_t SCCB_FREQ = {cam_sccb_freq};
+    constexpr int LANES = {cam_lanes};
+    constexpr int PIN_SDA = {cam_sda};
+    constexpr int PIN_SCL = {cam_scl};
+    constexpr int PIN_RESET = {cam_reset};
+    constexpr int PIN_PWDN = {cam_pwdn};
+    constexpr int PIN_XCLK = {cam_xclk};
 }}
 
 }} // namespace board

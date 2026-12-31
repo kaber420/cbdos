@@ -37,6 +37,7 @@ set(APPS_SRCS
     "main/radio/RadioView_AddManual.cpp"
     "main/gallery/GalleryListView.cpp"
     "main/gallery/GalleryView.cpp"
+    "main/camera/CameraView.cpp"
     "main/recorder/AudioRecorderView.cpp"
     "main/utilities/UtilitiesView.cpp"
     "main/utilities/CalculatorApp.cpp"

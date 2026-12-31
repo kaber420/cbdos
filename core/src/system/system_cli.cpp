@@ -1,6 +1,8 @@
 #include "cbdos/system_cli.hpp"
 #include "cbdos/system.hpp"
 #include "cbdos/board_identity.hpp"
+#include "cbdos/camera.hpp"
+#include "cbdos/permissions.hpp"
 #include "cbdos_build_profile.h"
 #include "../ui/UIManager.hpp"
 #include "LuaEngine.hpp"
@@ -343,6 +345,190 @@ static void cmdLayout(const std::string& args, const CommandContext& ctx) {
     }
 }
 
+static const char* camPolicyName(cbdos::permissions::GlobalPolicy policy) {
+    switch (policy) {
+        case cbdos::permissions::GlobalPolicy::AskEveryTime: return "AskEveryTime";
+        case cbdos::permissions::GlobalPolicy::PerApp:       return "PerApp";
+        case cbdos::permissions::GlobalPolicy::Blocked:      return "Blocked";
+        default:                                             return "Unknown";
+    }
+}
+
+static const char* knownI2cLabel(uint8_t addr) {
+    switch (addr) {
+        case 0x14: return "GT911 Touch (alt)";
+        case 0x18: return "ES8311 Audio Codec";
+        case 0x30: return "SC2336 Camera";
+        case 0x36: return "OV02C10 / OV5647 / SC202CS Camera";
+        case 0x5D: return "GT911 Touch";
+        default:   return "";
+    }
+}
+
+static void cmdCamI2c(const std::string& args, const CommandContext& ctx) {
+    (void)args;
+    if (!ctx.write) return;
+    auto& broker = cbdos::camera::CameraBroker::getInstance();
+    if (!broker.isHardwarePresent()) {
+        ctx.write("[CAM] Hardware de camara no declarado en esta placa.\n");
+        return;
+    }
+
+    auto addrs = broker.scanI2cBus();
+    if (addrs.empty()) {
+        ctx.write("[CAM] Bus I2C vacio o no inicializado (0 dispositivos).\n");
+        return;
+    }
+
+    char buf[128];
+    std::snprintf(buf, sizeof(buf), "[CAM] Dispositivos I2C detectados (%u):\n",
+                  static_cast<unsigned>(addrs.size()));
+    ctx.write(buf);
+    for (uint8_t addr : addrs) {
+        const char* label = knownI2cLabel(addr);
+        if (label[0] != '\0') {
+            std::snprintf(buf, sizeof(buf), "  - 0x%02X  (%s)\n", addr, label);
+        } else {
+            std::snprintf(buf, sizeof(buf), "  - 0x%02X\n", addr);
+        }
+        ctx.write(buf);
+    }
+}
+
+static void cmdCamProbe(const std::string& args, const CommandContext& ctx) {
+    (void)args;
+    if (!ctx.write) return;
+    auto& broker = cbdos::camera::CameraBroker::getInstance();
+    if (!broker.isHardwarePresent()) {
+        ctx.write("[CAM] Hardware de camara no declarado en esta placa.\n");
+        return;
+    }
+
+    cbdos::camera::CameraSensorInfo info;
+    if (!broker.probeSensor(info)) {
+        ctx.write("[CAM] Ningun sensor MIPI-CSI conocido respondio en I2C.\n");
+        return;
+    }
+
+    char buf[160];
+    std::snprintf(buf, sizeof(buf),
+                  "[CAM] Sensor detectado: %s | SCCB=0x%02X | CHIP_ID=0x%04X\n",
+                  info.name.c_str(), info.sccbAddr, info.chipId);
+    ctx.write(buf);
+}
+
+static void cmdCamStatus(const std::string& args, const CommandContext& ctx) {
+    (void)args;
+    if (!ctx.write) return;
+    auto st = cbdos::camera::CameraBroker::getInstance().getStatus();
+    auto policy = cbdos::permissions::PermissionManager::getInstance().getGlobalPolicy(
+        cbdos::permissions::Capability::Camera);
+
+    char buf[256];
+    std::snprintf(buf, sizeof(buf),
+                  "[CAM] hwDeclared=%s | sensorDetected=%s | policy=%s | sessionActive=%s | frames=%u\n",
+                  st.hardwareDeclared ? "true" : "false",
+                  st.sensorDetected ? "true" : "false",
+                  camPolicyName(policy),
+                  st.sessionActive ? "true" : "false",
+                  static_cast<unsigned>(st.framesCaptured));
+    ctx.write(buf);
+
+    if (st.sensorDetected) {
+        std::snprintf(buf, sizeof(buf),
+                      "[CAM] Sensor: %s | SCCB=0x%02X | CHIP_ID=0x%04X | %ux%u @%ufps\n",
+                      st.sensor.name.c_str(), st.sensor.sccbAddr, st.sensor.chipId,
+                      st.sensor.nativeWidth, st.sensor.nativeHeight, st.sensor.fps);
+        ctx.write(buf);
+    }
+    if (st.sessionActive) {
+        std::snprintf(buf, sizeof(buf),
+                      "[CAM] Sesion activa: app='%s' (%s)\n",
+                      st.activeAppName.c_str(), st.activeAppId.c_str());
+        ctx.write(buf);
+    }
+}
+
+static void cmdCamTest(const std::string& args, const CommandContext& ctx) {
+    (void)args;
+    if (!ctx.write) return;
+    auto& broker = cbdos::camera::CameraBroker::getInstance();
+    if (!broker.isHardwarePresent()) {
+        ctx.write("[CAM] Hardware de camara no declarado en esta placa.\n");
+        return;
+    }
+
+    auto& pm = cbdos::permissions::PermissionManager::getInstance();
+    auto policy = pm.getGlobalPolicy(cbdos::permissions::Capability::Camera);
+    if (policy == cbdos::permissions::GlobalPolicy::Blocked) {
+        ctx.write("[CAM] Bloqueado por politica global (Kill-Switch activo).\n");
+        return;
+    }
+    if (policy == cbdos::permissions::GlobalPolicy::AskEveryTime) {
+        ctx.write("[CAM] Solicitando acceso al broker (apruebe en pantalla si aparece modal)...\n");
+    }
+
+    cbdos::camera::CameraRequest req;
+    req.appId = "cli_cam_test";
+    req.appName = "CLI Camera Test";
+    req.origin = cbdos::permissions::CallerOrigin::SystemNative;
+    req.purpose = "Prueba de captura CLI";
+    req.accessMode = cbdos::camera::AccessMode::StillPhoto;
+    req.timeoutMs = 10000;
+
+    auto writeFn = ctx.write;
+    broker.requestSession(req, [writeFn](cbdos::permissions::GrantResult result,
+                                         std::unique_ptr<cbdos::camera::CameraSessionLease> lease) {
+        if (!writeFn) return;
+        if (result == cbdos::permissions::GrantResult::BlockedByPolicy) {
+            writeFn("[CAM] Acceso bloqueado por politica global.\n");
+            return;
+        }
+        if (result == cbdos::permissions::GrantResult::Busy) {
+            writeFn("[CAM] Camara ocupada por otra sesion.\n");
+            return;
+        }
+        if (result != cbdos::permissions::GrantResult::Allowed || !lease || !lease->isValid()) {
+            writeFn("[CAM] Acceso denegado o no se pudo abrir stream CSI.\n");
+            return;
+        }
+
+        uint32_t t0 = cbdos::system::getTimeMs();
+        cbdos::camera::CameraFrame frame;
+        bool ok = lease->captureFrame(frame, 3000);
+        uint32_t elapsedMs = cbdos::system::getTimeMs() - t0;
+
+        if (!ok || !frame.data || frame.size == 0) {
+            writeFn("[CAM] No se recibio frame real (timeout o stream vacio).\n");
+            lease->release();
+            return;
+        }
+
+        char buf[256];
+        std::snprintf(buf, sizeof(buf),
+                      "[CAM] Frame real capturado: %ux%u fmt=%s bytes=%u latencia=%ums\n",
+                      frame.width, frame.height,
+                      cbdos::camera::pixelFormatName(frame.format),
+                      static_cast<unsigned>(frame.size),
+                      static_cast<unsigned>(elapsedMs));
+        writeFn(buf);
+
+        size_t previewLen = frame.size < 8 ? frame.size : 8;
+        std::string hexLine = "[CAM] Primeros bytes:";
+        for (size_t i = 0; i < previewLen; ++i) {
+            char b[8];
+            std::snprintf(b, sizeof(b), " %02X", frame.data[i]);
+            hexLine += b;
+        }
+        hexLine += "\n";
+        writeFn(hexLine);
+
+        lease->releaseFrame(frame);
+        lease->release();
+        writeFn("[CAM] Sesion cerrada y buffers liberados.\n");
+    });
+}
+
 static void cmdHelp(const std::string& args, const CommandContext& ctx) {
     (void)args;
     const char* helpText =
@@ -353,6 +539,7 @@ static void cmdHelp(const std::string& args, const CommandContext& ctx) {
         "  mem [-c N] [-i T]      Métricas de memoria Heap y PSRAM libre\n"
         "  uptime                 Tiempo de actividad del sistema\n"
         "  layout [auto|top|docked|overlay]  Cambiar barra del sistema en caliente\n"
+        "  cam [i2c|probe|status|test]       Diagnostico y prueba real de camara\n"
         "  lua: <expresión>       Ejecutar script o expresión Lua (ej: lua: return 21 * 2)\n"
         "  help / ?               Mostrar este manual de comandos\n"
         "Flags opcionales:\n"
@@ -383,6 +570,14 @@ void init() {
     registerCommand("lua", cmdLua);
     registerCommand("ui: layout", cmdLayout);
     registerCommand("layout", cmdLayout);
+    registerCommand("cam i2c", cmdCamI2c);
+    registerCommand("cam: i2c", cmdCamI2c);
+    registerCommand("cam probe", cmdCamProbe);
+    registerCommand("cam: probe", cmdCamProbe);
+    registerCommand("cam status", cmdCamStatus);
+    registerCommand("cam: status", cmdCamStatus);
+    registerCommand("cam test", cmdCamTest);
+    registerCommand("cam: test", cmdCamTest);
 
 #if CBDOS_FEATURE_SDR
     cbdos::sdr::registerSdrCliCommands();

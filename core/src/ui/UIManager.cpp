@@ -4,6 +4,7 @@
 #include "modals/SystemModalCoordinator.hpp"
 #include "cbdos/notifications.hpp"
 #include "cbdos/permissions.hpp"
+#include "cbdos/camera.hpp"
 #include "AppRegistry.hpp"
 #include "ShellLayoutManager.hpp"
 #include "desktop/AppDrawerView.hpp"
@@ -226,6 +227,9 @@ void UIManager::update() {
             QuickSettingsPanel::refreshNotifications();
         }
     }
+
+    // Watchdog de sesiones activas de camara (auto-revocacion por timeoutMs)
+    cbdos::camera::CameraBroker::getInstance().tickWatchdog();
 
     // Drenado reactivo de indicadores de privacidad (1-Tap Emergency Cut)
     if (cbdos::permissions::PermissionManager::getInstance().consumePrivacyDirty()) {
@@ -468,6 +472,10 @@ void UIManager::setHeaderLayoutPolicy(HeaderLayoutPolicy policy) {
 }
 
 void UIManager::returnToRootView() {
+    auto& pm = cbdos::permissions::PermissionManager::getInstance();
+    if (pm.isCapabilityInUse(cbdos::permissions::Capability::Camera)) {
+        pm.revokeActive(cbdos::permissions::Capability::Camera);
+    }
     while (m_viewStack.size() > 1) {
         popView(false);
     }
@@ -770,6 +778,11 @@ void UIManager::focusTargetDeleteCb(lv_event_t* e) {
 void UIManager::pushView(std::shared_ptr<BaseView> view) {
     if (!view) return;
 
+    auto& pm = cbdos::permissions::PermissionManager::getInstance();
+    if (pm.isCapabilityInUse(cbdos::permissions::Capability::Camera)) {
+        pm.revokeActive(cbdos::permissions::Capability::Camera);
+    }
+
     closeKeyboard();
     m_headerBar.clearRightAction();
     m_headerBar.showWifi(true);
@@ -821,6 +834,11 @@ void UIManager::popView(bool forceClose) {
     if (m_viewStack.size() <= 1) {
         cbdos::system::log(cbdos::system::LogLevel::Warn, TAG, "No se puede hacer pop de la vista raíz");
         return;
+    }
+
+    auto& pm = cbdos::permissions::PermissionManager::getInstance();
+    if (pm.isCapabilityInUse(cbdos::permissions::Capability::Camera)) {
+        pm.revokeActive(cbdos::permissions::Capability::Camera);
     }
 
     closeKeyboard();

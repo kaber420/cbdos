@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <sys/stat.h>
 
 namespace cbdos {
 namespace ui {
@@ -70,6 +71,10 @@ GalleryView::GalleryView(const std::string& imagePath, const std::string& imageN
     single.name = imageName;
     single.path = imagePath;
     normalizeItemPaths(single);
+    struct stat st{};
+    if (!single.sdPath.empty() && ::stat(single.sdPath.c_str(), &st) == 0 && st.st_size > 0) {
+        single.sizeBytes = static_cast<size_t>(st.st_size);
+    }
 
     std::string lower = toLowerStr(single.path);
     single.isGif = (lower.length() >= 4 && lower.substr(lower.length() - 4) == ".gif");

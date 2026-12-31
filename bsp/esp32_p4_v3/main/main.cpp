@@ -33,6 +33,7 @@ namespace bsp {
     void initPersistenceBackend();
     void initStorageBackend();
     void initAudioBackendP4();
+    void initCameraBackendP4();
     void initUartBackendP4();
     void initGpioBackendP4();
     void initMeshTransportP4();
@@ -80,6 +81,7 @@ extern "C" void app_main(void) {
     cbdos::bsp::initPersistenceBackend();
     cbdos::bsp::initStorageBackend();
     cbdos::bsp::initAudioBackendP4();
+    cbdos::bsp::initCameraBackendP4();
     cbdos::bsp::initUartBackendP4();
     cbdos::bsp::initGpioBackendP4();
     cbdos::bsp::initNetworkAdapterP4();

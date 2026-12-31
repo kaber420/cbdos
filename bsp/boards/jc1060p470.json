@@ -108,6 +108,19 @@
     },
     "flasher": {
       "usb_host": true
+    },
+    "camera": {
+      "bus": "mipi_csi",
+      "i2c_port": 1,
+      "sccb_freq": 100000,
+      "lanes": 2,
+      "pins": {
+        "sda": 7,
+        "scl": 8,
+        "reset": -1,
+        "pwdn": -1,
+        "xclk": -1
+      }
     }
   },
   "expansion": {

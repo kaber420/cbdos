@@ -1,5 +1,6 @@
 #include "cbdos/security.hpp"
 #include "cbdos/vault.hpp"
+#include "cbdos/permissions.hpp"
 #include "cbdos/persistence.hpp"
 #include "cbdos/system.hpp"
 #include "cbdos_build_profile.h"
@@ -90,6 +91,8 @@ void LockService::lock() {
     if (!m_initialized) init();
     if (m_policy != LockPolicy::Disabled) {
         m_locked = true;
+        cbdos::permissions::PermissionManager::getInstance().revokeActive(
+            cbdos::permissions::Capability::Camera);
         VaultService::getInstance().lock();
         cbdos::system::log(cbdos::system::LogLevel::Info, TAG, "Sistema bloqueado y boveda purgada");
     }
