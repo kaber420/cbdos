@@ -148,7 +148,39 @@ Usa `cbdos::persistence::IPersistenceBackend` (cero llamadas directas a `nvs_fla
 
 ---
 
-## 7. Integración Posterior con Cámara (Hito 3)
+## 7. Verificación de Integridad por SHA-256 para `.luapp` y Scripts Externos (Fase 5 — Planificado)
+
+Para permitir en el futuro reglas persistentes sobre `.luapp` propias o confiables **sin sacrificar el modelo Zero-Trust**, cada permiso persistido quedará atado a la identidad criptográfica del código real y no solo al nombre de archivo:
+
+1. **Cálculo de huella al cargar en RAM:**
+   - Antes de ejecutar una `.luapp` o script externo, el cargador (`LuappManager` / `LuaRunner`) calcula el **SHA-256** del contenido cargado en RAM usando `mbedtls` acelerado por hardware (ya disponible en ESP32-P4 y ESP32-S3, sin dependencias nuevas).
+   - Se expone un campo opcional `std::string contentHashHex;` en `PermissionRequest` y `std::string sha256Hex;` en `AppRuleEntry`.
+2. **Evaluación de la regla:**
+   - **Sin regla previa o modo estricto:** se mantiene el comportamiento actual (`Permitir 1 vez` / `Denegar`, muere al terminar la ejecución).
+   - **Con regla persistida (`GlobalPolicy::PerApp`):** se compara el SHA-256 recién calculado contra el `sha256` guardado en NVS (`"cbdos_perm"`).
+     - **Coincide:** permiso verificado válido; se concede sin volver a preguntar.
+     - **No coincide (actualización o alteración en MicroSD):** el permiso previo se **invalida automáticamente** y `PermissionPromptModal` solicita re-autorización indicando `"Versión actualizada / código modificado"` junto con el *fingerprint* corto (ej. `a3f9c12e`).
+3. **Renovación limpia al actualizar:**
+   - Cuando el usuario autoriza la nueva versión, `PermissionManager` reemplaza la huella por el nuevo SHA-256, garantizando que el permiso permanente solo cubre el binario/script revisado.
+4. **Visibilidad en Control Panel (`PermissionsConfigView`):**
+   - Mostrar junto a cada regla el *fingerprint* corto del SHA-256 y un indicador de estado (`Verificado` vs `Pendiente de re-autorizar`).
+
+---
+
+## 8. Cableado Real de Consumidores (*Enforcement* — Hito 2.5 — Pendiente)
+
+Para que las políticas de `PermissionManager` y los indicadores de privacidad tengan efecto real en el sistema, falta conectar los consumidores existentes:
+
+| Capacidad | Consumidores a cablear | Comportamiento esperado |
+| :--- | :--- | :--- |
+| **`Microphone`** | `apps/main/recorder/AudioRecorderView.cpp`, `core/src/services/audio/WavRecorder.cpp` | Solicitar permiso antes de grabar; activar badge `MIC` con corte de emergencia que detenga `WavRecorder::stop()`. |
+| **`Hid`** | `apps/main/hid/HidView.cpp`, `core/src/services/lua/bindings/LuaBindings_HID.cpp`, `LuaBindings_Ducky.cpp` | Validar `requestAccess(Capability::Hid)` antes de inyectar pulsaciones/DuckyScript; scripts Lua mueren al finalizar. |
+| **`Network`** | `core/src/services/lua/bindings/LuaBindings_Network.cpp` | Validar permiso de red por sesión para scripts `.luapp`. |
+| **`Jp1`** | `core/src/services/lua/bindings/LuaBindings_Hardware.cpp` | Validar permiso lógico JP1 antes de acceder a periféricos de expansión desde scripts. |
+
+---
+
+## 9. Integración Posterior con Cámara (Hito 3)
 
 Una vez completado este Hito 2:
 - `CameraBroker` ([plan_subsistema_camara_permisos_y_privacidad.md](file:///home/kaber420/Documentos/proyectos/cbdos/specs/architecture/plan_subsistema_camara_permisos_y_privacidad.md)) **NO** implementará su propia persistencia `cbdos_cam` ni su propio modal: llamará directamente a `PermissionManager::requestAccess()` (`Capability::Camera`) y `beginActiveUsage()`/`endActiveUsage()` dentro de `CameraSessionLease`.
