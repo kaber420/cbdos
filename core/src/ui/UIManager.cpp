@@ -936,8 +936,8 @@ void UIManager::pushView(std::shared_ptr<BaseView> view) {
     // 1. Adaptar HeaderBar y geometría según ViewMode
     applyViewMode(view->getViewMode());
 
-    // 2. Control de Ciclos de CPU: Pausar Wallpaper animado en modo Solid/Immersive
-    if (view->getViewMode() == ViewMode::Solid || view->getViewMode() == ViewMode::Immersive) {
+    // 2. Control de Ciclos de CPU: Pausar Wallpaper animado cuando hay una app abierta o en modo Solid/Immersive
+    if (m_viewStack.size() > 1 || view->getViewMode() == ViewMode::Solid || view->getViewMode() == ViewMode::Immersive) {
         AnimatedWallpaper::getInstance().stop();
     }
 
@@ -1010,11 +1010,13 @@ void UIManager::popView(bool forceClose) {
         // 1. Restaurar modo de vista de la vista padre
         applyViewMode(current->getViewMode());
 
-        // 2. Si regresamos a Translucent, reanudar wallpaper animado
-        if (current->getViewMode() == ViewMode::Translucent) {
+        // 2. Solo reanudar wallpaper animado al volver al escritorio (m_viewStack.size() <= 1)
+        if (m_viewStack.size() <= 1 && current->getViewMode() == ViewMode::Translucent) {
             if (WallpaperManager::getInstance().isAnimated()) {
                 AnimatedWallpaper::getInstance().start();
             }
+        } else {
+            AnimatedWallpaper::getInstance().stop();
         }
 
         current->onShow();
@@ -1151,7 +1153,7 @@ void UIManager::launchApp(const std::string& appId, const std::string& arg) {
         m_headerBar.showWifi(true);
         syncOrientation(existing->getViewOrientation());
         applyViewMode(existing->getViewMode());
-        if (existing->getViewMode() == ViewMode::Solid || existing->getViewMode() == ViewMode::Immersive) {
+        if (m_viewStack.size() > 1 || existing->getViewMode() == ViewMode::Solid || existing->getViewMode() == ViewMode::Immersive) {
             AnimatedWallpaper::getInstance().stop();
         } else if (WallpaperManager::getInstance().isAnimated()) {
             AnimatedWallpaper::getInstance().start();

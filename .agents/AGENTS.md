@@ -25,6 +25,10 @@
      - **ESP32-S3 (PlatformIO):**
        - Build: `pio run -d bsp/esp32_s3_jc3248`
        - Flash: `pio run -d bsp/esp32_s3_jc3248 -t upload` (o con `-e <env>` ej: `-e esp32s3_red -t upload`)
+     - **ESP32-P4 v3+ / JC1060P470 (ESP-IDF):**
+       - **OBLIGATORIO usar carpeta de build y board específicos** (NO usar la carpeta genérica `build/` ni omitir `-DCBDOS_BOARD=jc1060p470`):
+       - Build: `. /home/kaber420/esp/esp-idf/export.sh && idf.py -C bsp/esp32_p4_v3 -B bsp/esp32_p4_v3/build_jc1060p470 -DCBDOS_BOARD=jc1060p470 build`
+       - Flash: `. /home/kaber420/esp/esp-idf/export.sh && idf.py -C bsp/esp32_p4_v3 -B bsp/esp32_p4_v3/build_jc1060p470 -DCBDOS_BOARD=jc1060p470 -p /dev/ttyACM0 flash`
    - **Flasheo en S3 (JC3248W535 — Restricción de Puerto USB Único):**
      - **Hardware de un solo puerto USB:** La placa JC3248W535 tiene un único puerto USB físico conectado al controlador USB-OTG del ESP32-S3, compartido entre los modos USB puros del SO (`Hid`, `Fido`, `Cdc`, `Host`) y el flasheo. Para poder flashearla, la JC3248 necesita ponerse en modo HID/Bootloader desde la placa para exponer el puerto hacia el host.
      - **ESTRICTAMENTE PROHIBIDO modificar los modos/flags de `bsp/esp32_s3_jc3248/platformio.ini`:** Los flags vigentes (`board_upload.before_reset = no-reset`, `upload_flags = --after=watchdog-reset`, `-DARDUINO_USB_CDC_ON_BOOT=0`, `-DARDUINO_USB_MODE=0`) son intencionales y fijos por arquitectura (modos USB puros sin inyección CDC al arranque). Jamás alterar `platformio.ini` si falla la detección o el flasheo: es una limitación física de un solo puerto USB, no un error de configuración de PlatformIO.

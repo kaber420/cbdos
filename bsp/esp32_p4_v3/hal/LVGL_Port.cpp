@@ -95,14 +95,20 @@ void LVGL_Port::flushCallback(lv_display_t* disp, const lv_area_t* area, uint8_t
             LVGL_Port& self = LVGL_Port::getInstance();
             lv_display_rotation_t rot = lv_display_get_rotation(disp);
 
-            if (self.vsyncSem) {
-                xSemaphoreTake(self.vsyncSem, 0);
-            }
-
             if (self.usingDirectDpiFbs && rot == LV_DISPLAY_ROTATION_0) {
+                if (!lv_display_flush_is_last(disp)) {
+                    lv_display_flush_ready(disp);
+                    return;
+                }
+                if (self.vsyncSem) {
+                    xSemaphoreTake(self.vsyncSem, 0);
+                }
                 // px_map ya es fb0 o fb1: esp_lcd_panel_draw_bitmap hace cache msync y conmuta sin memcpy
                 esp_lcd_panel_draw_bitmap(panel_handle, 0, 0, w, h, px_map);
             } else {
+                if (self.vsyncSem) {
+                    xSemaphoreTake(self.vsyncSem, 0);
+                }
                 self.activeDpiFb = (self.activeDpiFb == 0) ? 1 : 0;
                 uint8_t* target_fb = (uint8_t*)DisplayHAL::getInstance().getFrameBuffer(self.activeDpiFb);
 
@@ -208,8 +214,8 @@ esp_err_t LVGL_Port::init(int h_res, int v_res) {
     // 2. Inicializar el Core de LVGL 9, Caché de Imágenes en PSRAM y Tick Timer
     lv_init();
     lv_tick_set_cb(lvgl_tick_cb);
-    lv_image_cache_resize(2 * 1024 * 1024, true);
-    ESP_LOGI(TAG, "Caché de imágenes LVGL 9 configurado a 2 MB (activado: %s)",
+    lv_image_cache_resize(8 * 1024 * 1024, true);
+    ESP_LOGI(TAG, "Caché de imágenes LVGL 9 configurado a 8 MB (activado: %s)",
              lv_image_cache_is_enabled() ? "SÍ" : "NO");
 
     // 3. Configurar doble buffer directo sobre los framebuffers DPI (sin memcpy de 1.2 MB)
@@ -237,8 +243,8 @@ esp_err_t LVGL_Port::init(int h_res, int v_res) {
 
     if (fb0 && fb1) {
         usingDirectDpiFbs = true;
-        lv_display_set_buffers(display, fb0, fb1, buffer_size_bytes, LV_DISPLAY_RENDER_MODE_FULL);
-        ESP_LOGI(TAG, "LVGL 9 usando doble buffer DPI directo: fb0=%p, fb1=%p (%u KB c/u)",
+        lv_display_set_buffers(display, fb0, fb1, buffer_size_bytes, LV_DISPLAY_RENDER_MODE_DIRECT);
+        ESP_LOGI(TAG, "LVGL 9 usando doble buffer DPI DIRECT: fb0=%p, fb1=%p (%u KB c/u)",
                  fb0, fb1, (unsigned)(buffer_size_bytes / 1024));
     } else {
         usingDirectDpiFbs = false;
