@@ -39,6 +39,9 @@ public:
     ViewOrientation getViewOrientation() const { return m_orientation; }
     void setViewOrientation(ViewOrientation ori) { m_orientation = ori; }
 
+    const std::string& getAppId() const { return m_appId; }
+    void setAppId(const std::string& id) { m_appId = id; }
+
     virtual bool onCreate(lv_obj_t* parent) = 0;
 
     virtual void onDestroy() {
@@ -76,6 +79,7 @@ public:
 
 protected:
     std::string m_name;
+    std::string m_appId;
     lv_obj_t* m_container;
     bool m_visible;
     ViewMode m_viewMode;

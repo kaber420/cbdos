@@ -55,6 +55,8 @@ public:
     using LuappLauncher = std::function<void(const std::string& filePath,
                                              const std::string& title,
                                              const std::string& iconSymbol)>;
+    using ViewLauncher = std::function<void(const std::string& appId,
+                                            const std::string& arg)>;
 
     static AppRegistry& getInstance();
 
@@ -64,6 +66,7 @@ public:
     // Registro de proveedores externos (ej. componente apps/)
     void addAppProvider(AppProvider provider);
     void setLuappLauncher(LuappLauncher launcher);
+    void setViewLauncher(ViewLauncher launcher);
 
     // Registro dinámico
     void registerApp(const AppDescriptor& app);
@@ -94,6 +97,7 @@ private:
     std::vector<AppDescriptor> m_apps;
     std::vector<AppProvider> m_providers;
     LuappLauncher m_luappLauncher;
+    ViewLauncher m_viewLauncher;
     bool m_initialized = false;
 };
 

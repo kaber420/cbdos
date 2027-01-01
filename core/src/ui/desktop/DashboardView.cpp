@@ -223,9 +223,7 @@ void DashboardView::cardEventCb(lv_event_t* e) {
             self->m_longPressConsumed = false;
             return;
         }
-        if (app->launchAction) {
-            app->launchAction();
-        }
+        cbdos::ui::AppRegistry::getInstance().open(app->id);
     }
 }
 

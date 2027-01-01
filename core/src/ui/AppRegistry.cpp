@@ -36,10 +36,19 @@ void AppRegistry::setLuappLauncher(LuappLauncher launcher) {
     m_luappLauncher = std::move(launcher);
 }
 
+void AppRegistry::setViewLauncher(ViewLauncher launcher) {
+    m_viewLauncher = std::move(launcher);
+}
+
 bool AppRegistry::open(const std::string& id, const std::string& arg) {
     initSystemApps();
     const AppDescriptor* app = findApp(id);
     if (!app) return false;
+    // Si hay launcher de vistas registrado, delegar para soportar instancias en segundo plano
+    if (m_viewLauncher) {
+        m_viewLauncher(id, arg);
+        return true;
+    }
     if (!arg.empty() && app->launchWithArg) {
         app->launchWithArg(arg);
         return true;

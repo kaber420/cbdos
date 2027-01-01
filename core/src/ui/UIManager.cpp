@@ -24,6 +24,7 @@
 #include "cbdos_build_profile.h"
 #include <utility>
 #include <vector>
+#include <algorithm>
 
 #if CBDOS_FEATURE_DASHBOARD
 #include "desktop/DashboardView.hpp"
@@ -141,6 +142,9 @@ bool UIManager::init(lv_obj_t* rootScreen) {
         this->toggleQuickSettings();
     });
 #endif
+    m_headerBar.setOnTasksClick([this]() {
+        this->showRunningAppsMenu();
+    });
 
 #if CBDOS_FEATURE_STAFF_PIN
     m_headerBar.setOnStaffPinRequestCallback([this]() {
@@ -176,6 +180,11 @@ bool UIManager::init(lv_obj_t* rootScreen) {
             PermissionPromptModal::show(req, allowRemember, std::move(onResult));
         }
     );
+
+    // Launcher global: permite etiquetar vistas con appId y reusar instancias (background)
+    AppRegistry::getInstance().setViewLauncher([this](const std::string& appId, const std::string& arg) {
+        this->launchApp(appId, arg);
+    });
 
     // 8. Cargar vista inicial según el perfil de compilación activo
 #if CBDOS_DEFAULT_VIEW == CBDOS_VIEW_TABLEHUB_KDS
@@ -478,8 +487,64 @@ void UIManager::returnToRootView() {
     if (pm.isCapabilityInUse(cbdos::permissions::Capability::Camera)) {
         pm.revokeActive(cbdos::permissions::Capability::Camera);
     }
+    if (m_viewStack.size() <= 1) return;
+
+    closeKeyboard();
+    m_headerBar.clearRightAction();
+    m_headerBar.showWifi(true);
+
+    // Guardar foco y ocultar vista actual
+    auto current = getCurrentView();
+    if (current) {
+        lv_group_t* grp = lv_group_get_default();
+        lv_obj_t* focused = grp ? lv_group_get_focused(grp) : nullptr;
+        if (m_focusStack.size() != m_viewStack.size()) m_focusStack.assign(m_viewStack.size(), nullptr);
+        if (m_focusStack.back() && m_focusStack.back() != focused) {
+            lv_obj_remove_event_cb(m_focusStack.back(), focusTargetDeleteCb);
+        }
+        if (focused && lv_obj_is_valid(focused)) {
+            lv_obj_remove_event_cb(focused, focusTargetDeleteCb);
+            lv_obj_add_event_cb(focused, focusTargetDeleteCb, LV_EVENT_DELETE, nullptr);
+            m_focusStack.back() = focused;
+        } else {
+            m_focusStack.back() = nullptr;
+        }
+        current->onHide();
+    }
+
+    // Minimizar apps abiertas (excepto root) a segundo plano, sin destruirlas
+    for (size_t i = 1; i < m_viewStack.size(); ++i) {
+        if (m_viewStack[i]) {
+            // evitar duplicados por appId
+            const std::string id = m_viewStack[i]->getAppId();
+            if (!id.empty()) {
+                auto it = std::find_if(m_backgroundViews.begin(), m_backgroundViews.end(),
+                    [&](const std::shared_ptr<BaseView>& v){ return v && v->getAppId() == id; });
+                if (it != m_backgroundViews.end()) *it = m_viewStack[i];
+                else m_backgroundViews.push_back(m_viewStack[i]);
+            } else {
+                m_backgroundViews.push_back(m_viewStack[i]);
+            }
+        }
+    }
+    // Mantener solo root
     while (m_viewStack.size() > 1) {
-        popView(false);
+        m_viewStack.pop_back();
+        if (!m_focusStack.empty()) m_focusStack.pop_back();
+    }
+
+    auto root = m_viewStack.front();
+    if (root) {
+        syncOrientation(root->getViewOrientation());
+        applyViewMode(root->getViewMode());
+        if (root->getViewMode() == ViewMode::Translucent && WallpaperManager::getInstance().isAnimated()) {
+            AnimatedWallpaper::getInstance().start();
+        }
+        root->onShow();
+    }
+    updateHeaderForStack();
+    if (m_rootScreen && lv_obj_is_valid(m_rootScreen)) {
+        lv_obj_update_layout(m_rootScreen);
     }
 }
 
@@ -712,20 +777,19 @@ void UIManager::rebuildHeaderRail() {
             std::string iconSrc = (app->icon.type == IconType::SYSTEM_BUILTIN) ? app->icon.source : "";
             std::string sym = app->icon.fallbackSymbol.empty() ? LV_SYMBOL_FILE : app->icon.fallbackSymbol;
             std::string appTitle = app->title;
-            auto launch = app->launchAction;
+            std::string appId = app->id;
             items.push_back({
                 app->id,
                 iconSrc,
                 sym,
                 app->accentColor,
-                [this, appTitle, launch]() {
+                [this, appTitle, appId]() {
                     if (!m_viewStack.empty() && m_viewStack.back() &&
-                        m_viewStack.back()->getViewName() == appTitle) {
+                        m_viewStack.back()->getViewName() == appTitle &&
+                        m_viewStack.back()->getAppId() == appId) {
                         return;
                     }
-                    if (launch) {
-                        launch();
-                    }
+                    this->launchApp(appId);
                 }
             });
         }
@@ -736,6 +800,7 @@ void UIManager::rebuildHeaderRail() {
 }
 
 void UIManager::updateHeaderForStack() {
+    m_headerBar.setRunningAppsCount(static_cast<int>(getRunningAppIds().size()));
     if (m_viewStack.size() > 1 && m_viewStack.back()) {
         const auto& viewName = m_viewStack.back()->getViewName();
         m_headerBar.setTitle(viewName.c_str());
@@ -930,6 +995,313 @@ std::shared_ptr<BaseView> UIManager::getCurrentView() const {
     return m_viewStack.back();
 }
 
+std::shared_ptr<BaseView> UIManager::getViewByAppId(const std::string& appId) const {
+    if (appId.empty()) return nullptr;
+    for (const auto& v : m_viewStack) {
+        if (v && v->getAppId() == appId) return v;
+    }
+    for (const auto& v : m_backgroundViews) {
+        if (v && v->getAppId() == appId) return v;
+    }
+    return nullptr;
+}
+
+std::vector<std::string> UIManager::getRunningAppIds() const {
+    std::vector<std::string> ids;
+    auto add = [&](const std::shared_ptr<BaseView>& v) {
+        if (!v) return;
+        const std::string& id = v->getAppId();
+        if (id.empty()) return;
+        if (id.rfind("sys:", 0) == 0) return;
+        if (std::find(ids.begin(), ids.end(), id) == ids.end()) ids.push_back(id);
+    };
+    for (size_t i = 1; i < m_viewStack.size(); ++i) add(m_viewStack[i]); // skip root
+    for (const auto& v : m_backgroundViews) add(v);
+    return ids;
+}
+
+std::string UIManager::getActiveAppId() const {
+    if (m_viewStack.empty()) return {};
+    auto v = m_viewStack.back();
+    return v ? v->getAppId() : std::string{};
+}
+
+void UIManager::launchApp(const std::string& appId, const std::string& arg) {
+    if (appId.empty()) return;
+
+    auto current = getCurrentView();
+    if (current && current->getAppId() == appId) return;
+
+    // Si ya está abierta (en stack o minimizada), tráela al frente sin destruirla
+    if (auto existing = getViewByAppId(appId)) {
+        if (current) {
+            lv_group_t* grp = lv_group_get_default();
+            lv_obj_t* focused = grp ? lv_group_get_focused(grp) : nullptr;
+            if (m_focusStack.size() != m_viewStack.size()) m_focusStack.assign(m_viewStack.size(), nullptr);
+            if (m_focusStack.back() && m_focusStack.back() != focused) {
+                lv_obj_remove_event_cb(m_focusStack.back(), focusTargetDeleteCb);
+            }
+            if (focused && lv_obj_is_valid(focused)) {
+                lv_obj_remove_event_cb(focused, focusTargetDeleteCb);
+                lv_obj_add_event_cb(focused, focusTargetDeleteCb, LV_EVENT_DELETE, nullptr);
+                m_focusStack.back() = focused;
+            } else {
+                m_focusStack.back() = nullptr;
+            }
+            current->onHide();
+        }
+
+        // Quitar de background si estaba minimizada
+        m_backgroundViews.erase(
+            std::remove_if(m_backgroundViews.begin(), m_backgroundViews.end(),
+                [&](const std::shared_ptr<BaseView>& v){ return v && v->getAppId() == appId; }),
+            m_backgroundViews.end());
+
+        // Quitar de stack si ya estaba (y reinsertar al tope)
+        bool wasInStack = false;
+        for (size_t i = 0; i < m_viewStack.size(); ++i) {
+            if (m_viewStack[i] == existing) {
+                m_viewStack.erase(m_viewStack.begin() + i);
+                lv_obj_t* fs = nullptr;
+                if (i < m_focusStack.size()) { fs = m_focusStack[i]; m_focusStack.erase(m_focusStack.begin() + i); }
+                (void)fs;
+                wasInStack = true;
+                break;
+            }
+        }
+        if (!wasInStack) {
+            // venía de background: no tenía foco guardado en stack
+        }
+
+        m_viewStack.push_back(existing);
+        if (m_focusStack.size() < m_viewStack.size()) m_focusStack.resize(m_viewStack.size(), nullptr);
+
+        closeKeyboard();
+        m_headerBar.clearRightAction();
+        m_headerBar.showWifi(true);
+        syncOrientation(existing->getViewOrientation());
+        applyViewMode(existing->getViewMode());
+        if (existing->getViewMode() == ViewMode::Solid || existing->getViewMode() == ViewMode::Immersive) {
+            AnimatedWallpaper::getInstance().stop();
+        } else if (WallpaperManager::getInstance().isAnimated()) {
+            AnimatedWallpaper::getInstance().start();
+        }
+        if (existing->getViewRoot() && lv_obj_is_valid(existing->getViewRoot())) {
+            lv_obj_remove_flag(existing->getViewRoot(), LV_OBJ_FLAG_HIDDEN);
+            lv_obj_move_to_index(existing->getViewRoot(), -1);
+        }
+        existing->onShow();
+        updateHeaderForStack();
+        rebuildHeaderRail();
+        if (m_rootScreen && lv_obj_is_valid(m_rootScreen)) {
+            lv_obj_update_layout(m_rootScreen);
+        }
+        return;
+    }
+
+    // No estaba abierta: lanzar normalmente via registry
+    auto& registry = AppRegistry::getInstance();
+    const AppDescriptor* app = registry.findApp(appId);
+    if (!app) return;
+
+    const size_t before = m_viewStack.size();
+    if (!arg.empty() && app->launchWithArg) {
+        app->launchWithArg(arg);
+    } else if (app->launchAction) {
+        app->launchAction();
+    } else {
+        return;
+    }
+    if (m_viewStack.size() > before && m_viewStack.back()) {
+        if (m_viewStack.back()->getAppId().empty()) {
+            m_viewStack.back()->setAppId(appId);
+        }
+    }
+    rebuildHeaderRail();
+}
+
+void UIManager::showRunningAppsMenu() {
+    auto running = getRunningAppIds();
+    if (running.empty()) {
+        showToast("No hay apps abiertas", 1500);
+        return;
+    }
+
+    // Cerrar menú previo si existe
+    lv_obj_t* top = lv_layer_top();
+    if (!top) return;
+
+    // Buscar y borrar menú anterior
+    uint32_t childCount = lv_obj_get_child_count(top);
+    for (int32_t i = (int32_t)childCount - 1; i >= 0; --i) {
+        lv_obj_t* ch = lv_obj_get_child(top, i);
+        if (ch && lv_obj_get_user_data(ch) == (void*)0xC0DEBEEF) {
+            lv_obj_delete(ch);
+        }
+    }
+
+    const auto& palette = ThemeEngine::getInstance().getPalette();
+    const auto metrics = UiMetrics::current();
+    auto& registry = AppRegistry::getInstance();
+    const std::string activeId = getActiveAppId();
+
+    lv_obj_t* mask = lv_obj_create(top);
+    lv_obj_set_user_data(mask, (void*)0xC0DEBEEF);
+    lv_obj_remove_flag(mask, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(mask, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(mask, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_pos(mask, 0, 0);
+    lv_obj_set_style_bg_color(mask, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(mask, LV_OPA_50, 0);
+    lv_obj_set_style_border_width(mask, 0, 0);
+    lv_obj_add_event_cb(mask, [](lv_event_t* e) {
+        lv_obj_t* m = (lv_obj_t*)lv_event_get_current_target(e);
+        if (m && lv_obj_is_valid(m)) lv_obj_delete(m);
+    }, LV_EVENT_CLICKED, nullptr);
+
+    int32_t cardW = std::min<int32_t>((int32_t)metrics.width - 24, 360);
+    int32_t cardH = std::min<int32_t>((int32_t)metrics.height - 40, 60 + (int32_t)running.size() * 56 + 20);
+    lv_obj_t* card = lv_obj_create(mask);
+    lv_obj_set_size(card, cardW, cardH);
+    lv_obj_center(card);
+    DefaultTheme::applyRaisedCard(card, 14);
+    lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(card, 12, 0);
+    lv_obj_set_style_pad_row(card, 8, 0);
+    lv_obj_set_scroll_dir(card, LV_DIR_VER);
+
+    // Consumir click en card para no cerrar por backdrop
+    lv_obj_add_event_cb(card, [](lv_event_t* e) { lv_event_stop_bubbling(e); }, LV_EVENT_CLICKED, nullptr);
+
+    lv_obj_t* title = lv_label_create(card);
+    lv_label_set_text(title, "Apps en ejecucion");
+    lv_obj_set_style_text_color(title, lv_color_hex(palette.textPrimary), 0);
+    lv_obj_set_style_text_font(title, &lv_font_montserrat_16, 0);
+
+    struct RowCtx {
+        UIManager* mgr;
+        std::string appId;
+        lv_obj_t* mask;
+    };
+
+    for (const auto& appId : running) {
+        const AppDescriptor* app = registry.findApp(appId);
+        std::string name = app ? app->title : appId;
+        bool isActive = (appId == activeId);
+
+        lv_obj_t* row = lv_obj_create(card);
+        lv_obj_set_size(row, LV_PCT(100), 46);
+        DefaultTheme::applyButton(row, 10);
+        lv_obj_set_style_bg_color(row, lv_color_hex(isActive ? 0x1F3A2A : palette.panel), 0);
+        lv_obj_set_style_border_color(row, lv_color_hex(isActive ? 0x10B981 : palette.panelBorder), 0);
+        lv_obj_set_style_border_width(row, 1, 0);
+        lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_style_pad_hor(row, 10, 0);
+        lv_obj_set_style_pad_ver(row, 4, 0);
+        lv_obj_set_style_pad_column(row, 8, 0);
+
+        lv_obj_t* lbl = lv_label_create(row);
+        std::string label = isActive ? (name + "  (activa)") : name;
+        lv_label_set_text(lbl, label.c_str());
+        lv_label_set_long_mode(lbl, LV_LABEL_LONG_DOT);
+        lv_obj_set_flex_grow(lbl, 1);
+        lv_obj_set_style_text_color(lbl, lv_color_hex(palette.textPrimary), 0);
+        lv_obj_set_style_text_font(lbl, &lv_font_montserrat_14, 0);
+
+        // Botón cerrar app
+        lv_obj_t* closeBtn = lv_button_create(row);
+        lv_obj_set_size(closeBtn, 34, 30);
+        DefaultTheme::applyButton(closeBtn, 8);
+        lv_obj_set_style_bg_color(closeBtn, lv_color_hex(0x7F1D1D), 0);
+        lv_obj_t* closeLbl = lv_label_create(closeBtn);
+        lv_label_set_text(closeLbl, LV_SYMBOL_CLOSE);
+        lv_obj_set_style_text_color(closeLbl, lv_color_hex(0xFCA5A5), 0);
+        lv_obj_center(closeLbl);
+
+        // Contexto en heap (se libera al cerrar el menú por diseño simple: se filtra por mask delete)
+        auto* ctxOpen = new RowCtx{this, appId, mask};
+        auto* ctxClose = new RowCtx{this, appId, mask};
+
+        lv_obj_set_user_data(row, ctxOpen);
+        lv_obj_add_event_cb(row, [](lv_event_t* e) {
+            auto* ctx = static_cast<RowCtx*>(lv_event_get_user_data(e));
+            if (!ctx || !ctx->mgr) return;
+            std::string id = ctx->appId;
+            lv_obj_t* m = ctx->mask;
+            if (m && lv_obj_is_valid(m)) lv_obj_delete(m);
+            ctx->mgr->launchApp(id);
+        }, LV_EVENT_CLICKED, ctxOpen);
+        lv_obj_add_event_cb(row, [](lv_event_t* e) {
+            auto* ctx = static_cast<RowCtx*>(lv_event_get_user_data(e));
+            delete ctx;
+        }, LV_EVENT_DELETE, ctxOpen);
+
+        lv_obj_set_user_data(closeBtn, ctxClose);
+        lv_obj_add_event_cb(closeBtn, [](lv_event_t* e) {
+            lv_event_stop_bubbling(e);
+            auto* ctx = static_cast<RowCtx*>(lv_event_get_user_data(e));
+            if (!ctx || !ctx->mgr) return;
+            std::string id = ctx->appId;
+            lv_obj_t* m = ctx->mask;
+            UIManager* mgr = ctx->mgr;
+            if (m && lv_obj_is_valid(m)) lv_obj_delete(m);
+            mgr->closeApp(id, true);
+        }, LV_EVENT_CLICKED, ctxClose);
+        lv_obj_add_event_cb(closeBtn, [](lv_event_t* e) {
+            auto* ctx = static_cast<RowCtx*>(lv_event_get_user_data(e));
+            delete ctx;
+        }, LV_EVENT_DELETE, ctxClose);
+    }
+
+    // Hint
+    lv_obj_t* hint = lv_label_create(card);
+    lv_label_set_text(hint, "Toca para abrir. X para cerrar.");
+    lv_obj_set_style_text_color(hint, lv_color_hex(palette.textSecondary), 0);
+    lv_obj_set_style_text_font(hint, &lv_font_montserrat_12, 0);
+}
+
+void UIManager::closeApp(const std::string& appId, bool reopenMenu) {
+    // Buscar en stack activo
+    for (size_t i = m_viewStack.size(); i > 1; --i) {
+        size_t idx = i - 1;
+        auto v = m_viewStack[idx];
+        if (v && v->getAppId() == appId) {
+            bool wasTop = (idx == m_viewStack.size() - 1);
+            if (wasTop) {
+                popView(true);
+            } else {
+                v->onHide();
+                v->onForceClose();
+                m_viewStack.erase(m_viewStack.begin() + idx);
+                if (idx < m_focusStack.size()) {
+                    if (m_focusStack[idx]) {
+                        lv_obj_remove_event_cb(m_focusStack[idx], focusTargetDeleteCb);
+                    }
+                    m_focusStack.erase(m_focusStack.begin() + idx);
+                }
+            }
+            rebuildHeaderRail();
+            updateHeaderForStack();
+            if (reopenMenu && !getRunningAppIds().empty()) showRunningAppsMenu();
+            return;
+        }
+    }
+    // Buscar en background
+    for (size_t i = 0; i < m_backgroundViews.size(); ++i) {
+        auto v = m_backgroundViews[i];
+        if (v && v->getAppId() == appId) {
+            v->onForceClose();
+            m_backgroundViews.erase(m_backgroundViews.begin() + i);
+            rebuildHeaderRail();
+            updateHeaderForStack();
+            if (reopenMenu && !getRunningAppIds().empty()) showRunningAppsMenu();
+            return;
+        }
+    }
+}
+
 void UIManager::openDashboard() {
 #if CBDOS_FEATURE_DASHBOARD
     switchView(std::make_shared<DashboardView>());
@@ -941,7 +1313,9 @@ void UIManager::openAppDrawer() {
         m_viewStack.back()->getViewName() == "Apps") {
         return;
     }
-    pushView(std::make_shared<AppDrawerView>());
+    auto v = std::make_shared<AppDrawerView>();
+    v->setAppId("sys:apps");
+    pushView(v);
 }
 
 void UIManager::openTableHubKds() {

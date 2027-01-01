@@ -8,6 +8,7 @@
 #include <vector>
 #include <functional>
 #include <atomic>
+#include <string>
 #include <lvgl.h>
 
 namespace cbdos {
@@ -30,11 +31,17 @@ public:
     void popView(bool forceClose = false);
     void switchView(std::shared_ptr<BaseView> view);
     std::shared_ptr<BaseView> getCurrentView() const;
+    std::shared_ptr<BaseView> getViewByAppId(const std::string& appId) const;
+    std::vector<std::string> getRunningAppIds() const;
+    std::string getActiveAppId() const;
+    void showRunningAppsMenu();
+    void closeApp(const std::string& appId, bool reopenMenu = false);
 
     void openDashboard();
     void openAppDrawer();
     void openTableHubKds();
     void openTableHubTabletop();
+    void launchApp(const std::string& appId, const std::string& arg = "");
     void toggleQuickSettings() { closeKeyboard(); QuickSettingsPanel::toggle(); }
     bool isQuickSettingsOpen() const { return QuickSettingsPanel::isOpen(); }
     void showNotification(const char* message, uint32_t durationMs = 3000);
@@ -80,6 +87,7 @@ private:
 
     std::vector<std::shared_ptr<BaseView>> m_viewStack;
     std::vector<lv_obj_t*> m_focusStack;
+    std::vector<std::shared_ptr<BaseView>> m_backgroundViews; // apps minimizadas (Home)
     bool m_initialized;
 };
 

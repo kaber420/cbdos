@@ -53,6 +53,8 @@ public:
     void showWifi(bool show);
     void setRightAction(const char* label, ClickCallback onAction);
     void clearRightAction();
+    void setOnTasksClick(ClickCallback cb);
+    void setRunningAppsCount(int count);
     void setMode(ViewMode mode);
     void setLayoutMode(HeaderLayoutResolved layout, ViewMode mode);
     void setVisible(bool visible);
@@ -77,6 +79,7 @@ private:
     static void backBtnEventHandler(lv_event_t* e);
     static void backBtnTimerCallback(lv_timer_t* t);
     static void rightActionEventHandler(lv_event_t* e);
+    static void tasksBtnEventHandler(lv_event_t* e);
     static void timerCallback(lv_timer_t* t);
     static void staffPinEventHandler(lv_event_t* e);
     static void staffPinTimerCallback(lv_timer_t* t);
@@ -133,6 +136,8 @@ private:
     lv_obj_t* m_labelKeyboard;
     lv_obj_t* m_btnRightAction;
     lv_obj_t* m_labelRightAction;
+    lv_obj_t* m_btnTasks;
+    lv_obj_t* m_labelTasks;
 
     lv_timer_t* m_timer;
     lv_timer_t* m_staffPinTimer;
@@ -153,6 +158,7 @@ private:
     ClickCallback m_onForceCloseCb;
     ClickCallback m_onRightActionCb;
     ClickCallback m_onStaffPinCb;
+    ClickCallback m_onTasksClickCb;
     uint32_t m_lastUpdateMs;
 };
 

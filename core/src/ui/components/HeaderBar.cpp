@@ -47,6 +47,8 @@ HeaderBar::HeaderBar()
       m_labelKeyboard(nullptr),
       m_btnRightAction(nullptr),
       m_labelRightAction(nullptr),
+      m_btnTasks(nullptr),
+      m_labelTasks(nullptr),
       m_timer(nullptr),
       m_staffPinTimer(nullptr),
       m_backLongPressTimer(nullptr),
@@ -64,6 +66,7 @@ HeaderBar::HeaderBar()
       m_onForceCloseCb(nullptr),
       m_onRightActionCb(nullptr),
       m_onStaffPinCb(nullptr),
+      m_onTasksClickCb(nullptr),
       m_lastUpdateMs(0) {
 }
 
@@ -264,6 +267,22 @@ bool HeaderBar::init(lv_obj_t* parent) {
     lv_obj_set_style_text_color(m_labelRightAction, DefaultTheme::getPrimaryAccent(), 0);
     lv_obj_center(m_labelRightAction);
 
+    // Botón de tareas/apps en ejecución (switcher tipo "dock")
+    m_btnTasks = lv_button_create(m_rightBox);
+    lv_obj_set_size(m_btnTasks, 40, 28);
+    DefaultTheme::applyButton(m_btnTasks, 8);
+    lv_obj_add_event_cb(m_btnTasks, tasksBtnEventHandler, LV_EVENT_CLICKED, this);
+    lv_obj_add_flag(m_btnTasks, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_to_index(m_btnTasks, 0);
+
+    m_labelTasks = lv_label_create(m_btnTasks);
+    lv_label_set_text(m_labelTasks, LV_SYMBOL_LIST " 0");
+    lv_obj_set_style_text_font(m_labelTasks, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(m_labelTasks, DefaultTheme::getPrimaryAccent(), 0);
+    lv_obj_center(m_labelTasks);
+
+    // El botón de tareas va al extremo izquierdo del bloque derecho
+    // (ya creado arriba) - se reordenará al mostrar.
     m_labelBell = lv_label_create(m_rightBox);
     lv_label_set_text(m_labelBell, LV_SYMBOL_BELL);
     lv_obj_set_style_text_color(m_labelBell, lv_color_hex(0xFBBF24), 0);
@@ -566,6 +585,38 @@ void HeaderBar::clearRightAction() {
     m_onRightActionCb = nullptr;
     if (m_btnRightAction && lv_obj_is_valid(m_btnRightAction)) {
         lv_obj_add_flag(m_btnRightAction, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+void HeaderBar::setOnTasksClick(ClickCallback cb) {
+    m_onTasksClickCb = cb;
+}
+
+void HeaderBar::setRunningAppsCount(int count) {
+    if (!m_btnTasks || !lv_obj_is_valid(m_btnTasks)) return;
+    if (count <= 0) {
+        lv_obj_add_flag(m_btnTasks, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    char buf[24];
+    snprintf(buf, sizeof(buf), LV_SYMBOL_LIST " %d", count);
+    if (m_labelTasks && lv_obj_is_valid(m_labelTasks)) {
+        lv_label_set_text(m_labelTasks, buf);
+    }
+    // Ajustar ancho según cantidad
+    int32_t w = (count >= 10) ? 48 : 40;
+    lv_obj_set_width(m_btnTasks, w);
+    lv_obj_remove_flag(m_btnTasks, LV_OBJ_FLAG_HIDDEN);
+}
+
+void HeaderBar::tasksBtnEventHandler(lv_event_t* e) {
+    auto* self = static_cast<HeaderBar*>(lv_event_get_user_data(e));
+    if (!self) return;
+    if (self->m_layout == HeaderLayoutResolved::SideBarOverlay) {
+        self->closeOverlay();
+    }
+    if (self->m_onTasksClickCb) {
+        self->m_onTasksClickCb();
     }
 }
 
@@ -1160,6 +1211,13 @@ void HeaderBar::applyRailVisualStyle() {
         lv_obj_set_size(m_btnRightAction, btnSize, std::max<int32_t>(28, (btnSize * 65) / 100));
         lv_obj_set_style_radius(m_btnRightAction, btnRadius / 2, 0);
     }
+    if (m_btnTasks && lv_obj_is_valid(m_btnTasks)) {
+        lv_obj_set_size(m_btnTasks, btnSize, std::max<int32_t>(28, (btnSize * 65) / 100));
+        lv_obj_set_style_radius(m_btnTasks, btnRadius / 2, 0);
+        if (m_labelTasks && lv_obj_is_valid(m_labelTasks)) {
+            lv_obj_set_style_text_font(m_labelTasks, &lv_font_montserrat_12, 0);
+        }
+    }
     if (m_labelClock && lv_obj_is_valid(m_labelClock)) {
 #if defined(LV_FONT_MONTSERRAT_20) && LV_FONT_MONTSERRAT_20
         const lv_font_t* clockFont = (railW >= 76) ? &lv_font_montserrat_20
@@ -1266,6 +1324,14 @@ void HeaderBar::setLayoutMode(HeaderLayoutResolved layout, ViewMode mode) {
         lv_obj_set_style_pad_column(m_rightBox, 0, 0);
         lv_obj_set_style_pad_row(m_rightBox, 0, 0);
         lv_obj_move_to_index(m_rightBox, 2);
+    }
+
+    if (m_btnTasks && lv_obj_is_valid(m_btnTasks)) {
+        lv_obj_set_size(m_btnTasks, 40, 28);
+        DefaultTheme::applyButton(m_btnTasks, 8);
+        if (m_labelTasks && lv_obj_is_valid(m_labelTasks)) {
+            lv_obj_set_style_text_font(m_labelTasks, &lv_font_montserrat_12, 0);
+        }
     }
 
     if (m_btnBack && lv_obj_is_valid(m_btnBack)) {
