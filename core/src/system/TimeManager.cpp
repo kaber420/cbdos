@@ -5,6 +5,7 @@
 #include <cstring>
 #include <cstdlib>
 #include <cmath>
+#include <atomic>
 #include <time.h>
 
 #ifdef _WIN32
@@ -31,7 +32,10 @@ static uint32_t s_lastSuccessfulSync = 0;
 static constexpr uint32_t BASE_RETRY_INTERVAL_MS = 60000; // 1 minute base backoff
 static constexpr uint32_t MAX_RETRY_INTERVAL_MS = 15 * 60 * 1000UL; // 15 mins max
 static constexpr uint32_t SYNC_REFRESH_INTERVAL_MS = 3 * 3600 * 1000UL; // 3 hours
+static constexpr time_t RTC_MIN_VALID_EPOCH = 1704067200; // 2024-01-01 00:00:00 UTC
 static std::function<void()> s_towerSyncRequestCb = nullptr;
+static std::atomic<bool> s_rtcWritePending{false};
+static std::atomic<int64_t> s_rtcPendingEpoch{0};
 
 static void applyPosixTimezone(long gmtOffsetSec, int daylightOffsetSec) {
     long totalOffset = gmtOffsetSec + daylightOffsetSec;
@@ -108,11 +112,18 @@ void notifySynced(TimeSource source) {
     s_currentSource = source;
     s_lastSuccessfulSync = cbdos::system::getTimeMs();
     s_retryCount = 0;
+    if (source == TimeSource::SNTP || source == TimeSource::Tower) {
+        time_t now = ::time(nullptr);
+        if (now >= RTC_MIN_VALID_EPOCH) {
+            s_rtcPendingEpoch.store(static_cast<int64_t>(now), std::memory_order_release);
+            s_rtcWritePending.store(true, std::memory_order_release);
+        }
+    }
     cbdos::system::log(cbdos::system::LogLevel::Info, "TimeManager", "Hora sincronizada correctamente. Origen: %d", (int)source);
 }
 
 void setEpoch(time_t epoch, TimeSource source) {
-    if (!s_autoSyncEnabled) return;
+    if ((source == TimeSource::SNTP || source == TimeSource::Tower) && !s_autoSyncEnabled) return;
 
 #ifdef _WIN32
     // Windows implementation not strictly needed for this OS port, ignored for now
@@ -122,7 +133,15 @@ void setEpoch(time_t epoch, TimeSource source) {
     tv.tv_usec = 0;
     settimeofday(&tv, nullptr);
 #endif
-    
+
+    if (source == TimeSource::Local && s_provider && s_provider->hasRtc()) {
+        if (s_provider->writeRtc(epoch)) {
+            cbdos::system::log(cbdos::system::LogLevel::Info, "TimeManager", "RTC actualizado manualmente (epoch=%lld)", (long long)epoch);
+        } else {
+            cbdos::system::log(cbdos::system::LogLevel::Warn, "TimeManager", "Fallo al escribir RTC tras ajuste manual");
+        }
+    }
+
     notifySynced(source);
 }
 
@@ -131,6 +150,17 @@ void setTowerSyncRequestCallback(std::function<void()> cb) {
 }
 
 void update() {
+    if (s_rtcWritePending.exchange(false, std::memory_order_acq_rel)) {
+        if (s_provider && s_provider->hasRtc()) {
+            time_t pendingEpoch = static_cast<time_t>(s_rtcPendingEpoch.load(std::memory_order_acquire));
+            if (s_provider->writeRtc(pendingEpoch)) {
+                cbdos::system::log(cbdos::system::LogLevel::Info, "TimeManager", "RTC sincronizado desde origen externo (epoch=%lld)", (long long)pendingEpoch);
+            } else {
+                cbdos::system::log(cbdos::system::LogLevel::Warn, "TimeManager", "Fallo al persistir hora en RTC externo");
+            }
+        }
+    }
+
     if (!s_autoSyncEnabled) return;
 
     uint32_t now = cbdos::system::getTimeMs();
@@ -184,6 +214,30 @@ bool isSynced() {
     }
     s_currentSource = TimeSource::None;
     return false;
+}
+
+bool hasRtc() {
+    return s_provider && s_provider->hasRtc();
+}
+
+bool readRtcEpoch(time_t& outEpoch) {
+    if (!s_provider || !s_provider->hasRtc()) return false;
+    return s_provider->readRtc(outEpoch);
+}
+
+bool writeRtc(time_t epoch) {
+    if (!s_provider || !s_provider->hasRtc()) return false;
+    return s_provider->writeRtc(epoch);
+}
+
+bool syncFromRtc() {
+    if (!s_provider || !s_provider->hasRtc()) return false;
+    time_t rtcEpoch = 0;
+    if (!s_provider->readRtc(rtcEpoch) || rtcEpoch < RTC_MIN_VALID_EPOCH) {
+        return false;
+    }
+    setEpoch(rtcEpoch, TimeSource::RTC);
+    return true;
 }
 
 time_t getEpoch() {

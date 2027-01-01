@@ -217,6 +217,14 @@ def main():
     cam_reset = cam_pins.get("reset", -1)
     cam_pwdn = cam_pins.get("pwdn", -1)
     cam_xclk = cam_pins.get("xclk", -1)
+
+    # Reloj RTC externo (I2C)
+    has_rtc = "rtc" in devices
+    rtc_dev = devices.get("rtc", {})
+    rtc_driver = rtc_dev.get("driver", "none") if has_rtc else "none"
+    rtc_i2c_port = rtc_dev.get("i2c_port", touch_port) if has_rtc else -1
+    rtc_addr_str = str(rtc_dev.get("addr", "0x00")) if has_rtc else "0x00"
+    rtc_freq = rtc_dev.get("freq", 0) if has_rtc else 0
     
     # Generacion del Header C++
     header_content = f"""// AUTO-GENERATED FILE. DO NOT EDIT.
@@ -410,6 +418,15 @@ namespace camera {{
     constexpr int PIN_RESET = {cam_reset};
     constexpr int PIN_PWDN = {cam_pwdn};
     constexpr int PIN_XCLK = {cam_xclk};
+}}
+
+// 12. Reloj RTC (I2C)
+namespace rtc {{
+    constexpr bool SUPPORTED = {'true' if has_rtc else 'false'};
+    constexpr const char* DRIVER = "{rtc_driver}";
+    constexpr int I2C_PORT = {rtc_i2c_port};
+    constexpr uint8_t I2C_ADDR = {rtc_addr_str};
+    constexpr uint32_t I2C_FREQ = {rtc_freq};
 }}
 
 }} // namespace board

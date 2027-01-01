@@ -2,6 +2,7 @@
 #include "cbdos/system.hpp"
 #include "cbdos/board_identity.hpp"
 #include "cbdos/camera.hpp"
+#include "cbdos/time.hpp"
 #include "cbdos/screen_capture.hpp"
 #include "cbdos/permissions.hpp"
 #include "cbdos_build_profile.h"
@@ -566,6 +567,96 @@ static void cmdCamTest(const std::string& args, const CommandContext& ctx) {
     });
 }
 
+static const char* timeSourceName(cbdos::time::TimeSource src) {
+    switch (src) {
+        case cbdos::time::TimeSource::Local: return "Local";
+        case cbdos::time::TimeSource::SNTP:  return "SNTP";
+        case cbdos::time::TimeSource::RTC:   return "RTC";
+        case cbdos::time::TimeSource::Tower: return "Tower";
+        default:                             return "None";
+    }
+}
+
+static void cmdRtc(const std::string& args, const CommandContext& ctx) {
+    if (!ctx.write) return;
+    std::string sub = trimString(args);
+    char buf[160];
+
+    bool present = cbdos::time::hasRtc();
+
+    if (sub.empty() || sub == "status") {
+        time_t sysEpoch = cbdos::time::getEpoch();
+        char dateBuf[32];
+        char timeBuf[16];
+        cbdos::time::getFormattedDate(dateBuf, sizeof(dateBuf), "%Y-%m-%d");
+        cbdos::time::getFormattedTime(timeBuf, sizeof(timeBuf), "%H:%M:%S");
+
+        snprintf(buf, sizeof(buf),
+                 "[RTC] Hardware: %s\n"
+                 "[RTC] Sistema:  %s %s (epoch=%lld, fuente=%s)\n",
+                 present ? "DETECTADO" : "NO DISPONIBLE",
+                 dateBuf, timeBuf, (long long)sysEpoch,
+                 timeSourceName(cbdos::time::getSource()));
+        ctx.write(buf);
+
+        if (present) {
+            time_t rtcEpoch = 0;
+            if (cbdos::time::readRtcEpoch(rtcEpoch)) {
+                struct tm t = {};
+                gmtime_r(&rtcEpoch, &t);
+                snprintf(buf, sizeof(buf),
+                         "[RTC] Chip UTC: %04d-%02d-%02d %02d:%02d:%02d (epoch=%lld)\n",
+                         t.tm_year + 1900, t.tm_mon + 1, t.tm_mday,
+                         t.tm_hour, t.tm_min, t.tm_sec, (long long)rtcEpoch);
+            } else {
+                snprintf(buf, sizeof(buf),
+                         "[RTC] Chip UTC: SIN HORA VALIDA (VLF activo o error I2C)\n");
+            }
+            ctx.write(buf);
+        }
+        return;
+    }
+
+    if (sub == "sync") {
+        if (!present) {
+            ctx.write("[RTC] Error: no hay RTC hardware disponible.\n");
+            return;
+        }
+        if (cbdos::time::syncFromRtc()) {
+            char dateBuf[32];
+            char timeBuf[16];
+            cbdos::time::getFormattedDate(dateBuf, sizeof(dateBuf), "%Y-%m-%d");
+            cbdos::time::getFormattedTime(timeBuf, sizeof(timeBuf), "%H:%M:%S");
+            snprintf(buf, sizeof(buf), "[RTC] Sistema sincronizado desde RTC: %s %s\n", dateBuf, timeBuf);
+        } else {
+            snprintf(buf, sizeof(buf), "[RTC] No se pudo sincronizar desde RTC (VLF activo o error I2C).\n");
+        }
+        ctx.write(buf);
+        return;
+    }
+
+    if (sub.rfind("set ", 0) == 0) {
+        const char* valStr = sub.c_str() + 4;
+        char* endPtr = nullptr;
+        long long ep = std::strtoll(valStr, &endPtr, 10);
+        if (endPtr == valStr || ep < 1704067200LL) {
+            ctx.write("[RTC] Uso: rtc set <epoch_utc> (ej. >= 1704067200 para 2024-01-01)\n");
+            return;
+        }
+        cbdos::time::setEpoch(static_cast<time_t>(ep), cbdos::time::TimeSource::Local);
+        time_t verify = 0;
+        bool rtcOk = present && cbdos::time::readRtcEpoch(verify);
+        snprintf(buf, sizeof(buf),
+                 "[RTC] Epoch del sistema ajustado a %lld. RTC: %s\n",
+                 ep,
+                 !present ? "NO DISPONIBLE" : (rtcOk ? "ACTUALIZADO" : "ERROR/VLF"));
+        ctx.write(buf);
+        return;
+    }
+
+    ctx.write("[RTC] Uso: rtc [status|sync|set <epoch>]\n");
+}
+
 static void cmdHelp(const std::string& args, const CommandContext& ctx) {
     (void)args;
     const char* helpText =
@@ -580,6 +671,7 @@ static void cmdHelp(const std::string& args, const CommandContext& ctx) {
         "  uptime                 Tiempo de actividad del sistema\n"
         "  layout [auto|top|docked|overlay]  Cambiar barra del sistema en caliente\n"
         "  cam [i2c|probe|status|test]       Diagnostico y prueba real de camara\n"
+        "  rtc [status|sync|set <epoch>]     Estado, lectura y ajuste del reloj RTC\n"
         "  lua: <expresión>       Ejecutar script o expresión Lua (ej: lua: return 21 * 2)\n"
         "  help / ?               Mostrar este manual de comandos\n"
         "Flags opcionales:\n"
@@ -619,6 +711,8 @@ void init() {
     registerCommand("cam: status", cmdCamStatus);
     registerCommand("cam test", cmdCamTest);
     registerCommand("cam: test", cmdCamTest);
+    registerCommand("rtc", cmdRtc);
+    registerCommand("sys: rtc", cmdRtc);
 
 #if CBDOS_FEATURE_SDR
     cbdos::sdr::registerSdrCliCommands();

@@ -121,6 +121,12 @@
         "pwdn": -1,
         "xclk": -1
       }
+    },
+    "rtc": {
+      "driver": "rx8025t",
+      "i2c_port": 1,
+      "addr": "0x32",
+      "freq": 400000
     }
   },
   "expansion": {

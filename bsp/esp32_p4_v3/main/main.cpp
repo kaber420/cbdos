@@ -14,6 +14,8 @@
 #include "cbdos/usb_manager.hpp"
 #include "cbdos/mesh/mesh_engine.hpp"
 #include "LVGL_Port.h"
+#include "TouchHAL.h"
+#include "RtcHAL.hpp"
 #include "cbdos/config_manager.hpp"
 #include "cbdos/language.hpp"
 #include "cbdos/security.hpp"
@@ -159,6 +161,17 @@ extern "C" void app_main(void) {
     // 3. Inicializar Entrada Táctil a través de la API
     if (!cbdos::input::init()) {
         cbdos::system::log(cbdos::system::LogLevel::Warn, TAG, "Aviso: Touch no detectado o fallo inicializacion");
+    }
+
+    // 3b. Inicializar RTC externo (RX8025T) sobre bus I2C compartido y restaurar hora UTC
+    if (cbdos::bsp::RtcHAL::getInstance().init(TouchHAL::getInstance().getI2cBusHandle())) {
+        if (cbdos::time::syncFromRtc()) {
+            char rtcBuf[32];
+            cbdos::time::getFormattedDate(rtcBuf, sizeof(rtcBuf), "%Y-%m-%d %H:%M:%S");
+            cbdos::system::log(cbdos::system::LogLevel::Info, TAG, "Hora restaurada desde RTC externo: %s", rtcBuf);
+        } else {
+            cbdos::system::log(cbdos::system::LogLevel::Warn, TAG, "RTC detectado pero sin hora valida (VLF activo o pendiente de sync)");
+        }
     }
 
     // 4. Inicializar Subsistema de Audio (I2S + Códec ES8311)

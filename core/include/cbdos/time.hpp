@@ -25,6 +25,9 @@ public:
     virtual void setServer(const char* ntpServer) = 0;
     virtual void syncNtp() = 0;
     virtual void stopNtp() = 0;
+    virtual bool hasRtc() const { return false; }
+    virtual bool readRtc(time_t& outEpoch) { (void)outEpoch; return false; }
+    virtual bool writeRtc(time_t epoch) { (void)epoch; return false; }
 };
 
 // Funciones para el ciclo de vida del sistema
@@ -45,6 +48,10 @@ void setTowerSyncRequestCallback(std::function<void()> cb); // Inyectado por el 
 // API Pública de Lectura
 TimeSource getSource();
 bool isSynced();
+bool hasRtc();
+bool syncFromRtc();
+bool readRtcEpoch(time_t& outEpoch);
+bool writeRtc(time_t epoch);
 time_t getEpoch();
 void getFormattedTime(char* buf, size_t len, const char* format = "%H:%M");
 void getFormattedDate(char* buf, size_t len, const char* format = "%d/%m/%Y");

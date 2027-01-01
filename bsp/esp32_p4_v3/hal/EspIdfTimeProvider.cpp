@@ -1,4 +1,5 @@
 #include "cbdos/time.hpp"
+#include "RtcHAL.hpp"
 #include <esp_sntp.h>
 #include <esp_log.h>
 #include <string>
@@ -55,6 +56,18 @@ public:
         if (esp_sntp_enabled()) {
             esp_sntp_stop();
         }
+    }
+
+    bool hasRtc() const override {
+        return RtcHAL::getInstance().isAvailable();
+    }
+
+    bool readRtc(time_t& outEpoch) override {
+        return RtcHAL::getInstance().readEpoch(outEpoch);
+    }
+
+    bool writeRtc(time_t epoch) override {
+        return RtcHAL::getInstance().writeEpoch(epoch);
     }
 };
 
