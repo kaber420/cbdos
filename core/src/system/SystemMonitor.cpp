@@ -36,7 +36,6 @@ std::vector<TaskInfo> SystemMonitor::getTasks() {
 
     const uint32_t deltaTotal = totalRunTime - s_prevTotalTime;
     const bool hasPrev = (s_prevTotalTime != 0) && (deltaTotal > 0);
-    const uint32_t numCores = (configNUMBER_OF_CORES > 0) ? configNUMBER_OF_CORES : 1;
 
     std::unordered_map<UBaseType_t, uint32_t> nextTaskTime;
     nextTaskTime.reserve(actualCount);
@@ -62,8 +61,7 @@ std::vector<TaskInfo> SystemMonitor::getTasks() {
             auto it = s_prevTaskTime.find(ts.xTaskNumber);
             if (it != s_prevTaskTime.end()) {
                 uint32_t deltaTask = ts.ulRunTimeCounter - it->second;
-                uint64_t denom = static_cast<uint64_t>(deltaTotal) * numCores;
-                uint64_t pct = (static_cast<uint64_t>(deltaTask) * 100ULL) / denom;
+                uint64_t pct = (static_cast<uint64_t>(deltaTask) * 100ULL) / deltaTotal;
                 info.cpuPercent = static_cast<uint16_t>(pct > 100 ? 100 : pct);
             }
         }

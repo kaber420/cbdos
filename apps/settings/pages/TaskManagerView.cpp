@@ -104,12 +104,8 @@ bool TaskManagerView::onCreate(lv_obj_t* parent) {
     m_memSummary = lv_label_create(topBar);
     lv_obj_set_flex_grow(m_memSummary, 1);
     lv_label_set_long_mode(m_memSummary, LV_LABEL_LONG_SCROLL_CIRCULAR);
-    lv_label_set_text(m_memSummary, "RAM: --K | PSRAM: --K");
+    lv_label_set_text(m_memSummary, "Libre: RAM --K | PSRAM --K");
     lv_obj_set_style_text_color(m_memSummary, lv_color_hex(0xD8DEE9), 0);
-
-    lv_obj_t* liveLbl = lv_label_create(topBar);
-    lv_label_set_text(liveLbl, LV_SYMBOL_REFRESH " 1s");
-    lv_obj_set_style_text_color(liveLbl, lv_color_hex(0x00FF88), 0);
 
     // Barra de pestañas: Servicios | Tareas FreeRTOS
     lv_obj_t* tabBar = lv_obj_create(m_container);
@@ -207,7 +203,7 @@ void TaskManagerView::rebuildContent() {
     if (m_memSummary) {
         lv_label_set_text_fmt(
             m_memSummary,
-            "RAM %luK (Max %luK) | PSRAM %luK",
+            "Libre: RAM %luK (Contiguo %luK) | PSRAM %luK",
             static_cast<unsigned long>(mem.internalFreeBytes / 1024),
             static_cast<unsigned long>(mem.internalLargestBlock / 1024),
             static_cast<unsigned long>(mem.psramFreeBytes / 1024)
