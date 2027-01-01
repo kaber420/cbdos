@@ -503,7 +503,10 @@ void HeaderBar::setRailItems(const std::vector<RailItem>& items) {
         slot.iconSource = item.iconSource;
         slot.symbol = item.symbol.empty() ? LV_SYMBOL_FILE : item.symbol;
         slot.accentColor = item.accentColor;
+        slot.isRunning = item.isRunning;
+        slot.longPressTriggered = false;
         slot.onClick = item.onClick;
+        slot.onLongPress = item.onLongPress;
         m_railSlots.push_back(std::move(slot));
     }
 
@@ -535,12 +538,16 @@ void HeaderBar::rebuildRailButtons() {
         }
         slot.lbl = nullptr;
         slot.iconImg = nullptr;
+        slot.runDot = nullptr;
+        slot.longPressTriggered = false;
 
         slot.btn = lv_button_create(m_leftBox);
         lv_obj_set_size(slot.btn, btnSize, btnSize);
         lv_obj_set_style_shadow_width(slot.btn, 0, 0);
         lv_obj_set_style_border_width(slot.btn, 0, 0);
         lv_obj_set_user_data(slot.btn, reinterpret_cast<void*>(static_cast<uintptr_t>(i)));
+        lv_obj_add_event_cb(slot.btn, railItemEventHandler, LV_EVENT_PRESSED, this);
+        lv_obj_add_event_cb(slot.btn, railItemEventHandler, LV_EVENT_LONG_PRESSED, this);
         lv_obj_add_event_cb(slot.btn, railItemEventHandler, LV_EVENT_CLICKED, this);
 
         if (!slot.iconSource.empty()) {
@@ -555,6 +562,25 @@ void HeaderBar::rebuildRailButtons() {
             lv_obj_set_style_text_color(slot.lbl, lv_color_hex(palette.textSecondary), 0);
             lv_obj_set_style_text_font(slot.lbl, &lv_font_montserrat_16, 0);
             lv_obj_center(slot.lbl);
+        }
+
+        if (slot.isRunning) {
+            slot.runDot = lv_obj_create(slot.btn);
+            lv_obj_add_flag(slot.runDot, LV_OBJ_FLAG_IGNORE_LAYOUT);
+            lv_obj_remove_flag(slot.runDot, LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_remove_flag(slot.runDot, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_set_size(slot.runDot, 5, 5);
+            lv_obj_set_style_radius(slot.runDot, LV_RADIUS_CIRCLE, 0);
+            lv_obj_set_style_border_width(slot.runDot, 0, 0);
+            lv_obj_set_style_pad_all(slot.runDot, 0, 0);
+#if defined(CONFIG_CBDOS_PROFILE_RED)
+            lv_color_t dotCol = (slot.accentColor != 0) ? lv_color_hex(slot.accentColor) : lv_color_hex(0xEF4444);
+#else
+            lv_color_t dotCol = (slot.accentColor != 0) ? lv_color_hex(slot.accentColor) : lv_color_hex(palette.accent);
+#endif
+            lv_obj_set_style_bg_color(slot.runDot, dotCol, 0);
+            lv_obj_set_style_bg_opa(slot.runDot, LV_OPA_COVER, 0);
+            lv_obj_align(slot.runDot, LV_ALIGN_BOTTOM_MID, 0, -2);
         }
 
         if (!isSideBarLayout()) {
@@ -594,7 +620,8 @@ void HeaderBar::setOnTasksClick(ClickCallback cb) {
 
 void HeaderBar::setRunningAppsCount(int count) {
     if (!m_btnTasks || !lv_obj_is_valid(m_btnTasks)) return;
-    if (count <= 0) {
+    // En modo SideBar/Rail las apps abiertas se ven como íconos dinámicos con puntito y se cierran con toque largo
+    if (isSideBarLayout() || count <= 0) {
         lv_obj_add_flag(m_btnTasks, LV_OBJ_FLAG_HIDDEN);
         return;
     }
@@ -636,12 +663,41 @@ void HeaderBar::railItemEventHandler(lv_event_t* e) {
     auto* target = static_cast<lv_obj_t*>(lv_event_get_target(e));
     if (!self || !target) return;
 
+    const lv_event_code_t code = lv_event_get_code(e);
     size_t idx = static_cast<size_t>(reinterpret_cast<uintptr_t>(lv_obj_get_user_data(target)));
-    if (self->m_layout == HeaderLayoutResolved::SideBarOverlay) {
-        self->closeOverlay();
+    if (idx >= self->m_railSlots.size()) return;
+
+    if (code == LV_EVENT_PRESSED) {
+        self->m_railSlots[idx].longPressTriggered = false;
+        return;
     }
-    if (idx < self->m_railSlots.size() && self->m_railSlots[idx].onClick) {
-        self->m_railSlots[idx].onClick();
+
+    if (code == LV_EVENT_LONG_PRESSED) {
+        self->m_railSlots[idx].longPressTriggered = true;
+        if (self->m_railSlots[idx].onLongPress) {
+            if (self->m_layout == HeaderLayoutResolved::SideBarOverlay) {
+                self->closeOverlay();
+            }
+            // Copia local: el callback puede reconstruir el rail (destruyendo el slot y su closure)
+            ClickCallback cb = self->m_railSlots[idx].onLongPress;
+            cb();
+        }
+        return;
+    }
+
+    if (code == LV_EVENT_CLICKED) {
+        if (self->m_railSlots[idx].longPressTriggered) {
+            self->m_railSlots[idx].longPressTriggered = false;
+            return;
+        }
+        if (self->m_layout == HeaderLayoutResolved::SideBarOverlay) {
+            self->closeOverlay();
+        }
+        if (self->m_railSlots[idx].onClick) {
+            // Copia local: el callback puede reconstruir el rail (destruyendo el slot y su closure)
+            ClickCallback cb = self->m_railSlots[idx].onClick;
+            cb();
+        }
     }
 }
 
@@ -1033,13 +1089,18 @@ void HeaderBar::applyRailButtonStyle(lv_obj_t* btn, int32_t size, int32_t radius
     lv_obj_set_style_pad_all(btn, 0, 0);
 
 #if defined(CONFIG_CBDOS_PROFILE_RED)
-    lv_color_t activeBg = lv_color_hex(0x1F0A0C);
+    lv_color_t activeBg = lv_color_hex(0x2B0B10);
+    lv_color_t activeBorder = lv_color_hex(0xEF4444);
     lv_color_t pressedBg = lv_color_hex(0x330005);
 #else
     const auto& palette = ThemeEngine::getInstance().getPalette();
     lv_color_t activeBg = lv_color_hex(palette.panelBorder);
+    lv_color_t activeBorder = lv_color_hex(palette.accent);
     lv_color_t pressedBg = lv_color_hex(palette.primary);
 #endif
+    lv_obj_set_style_border_width(btn, active ? 1 : 0, 0);
+    lv_obj_set_style_border_color(btn, activeBorder, 0);
+    lv_obj_set_style_border_opa(btn, active ? LV_OPA_70 : LV_OPA_TRANSP, 0);
     lv_obj_set_style_bg_color(btn, activeBg, 0);
     lv_obj_set_style_bg_opa(btn, active ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
     lv_obj_set_style_bg_color(btn, pressedBg, LV_STATE_PRESSED);

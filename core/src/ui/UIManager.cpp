@@ -732,8 +732,15 @@ void UIManager::rebuildHeaderRail() {
     registry.initSystemApps();
 
     const auto& entries = ShellLayoutManager::getInstance().getRailEntries();
+    const auto runningIds = getRunningAppIds();
+    auto isRunningId = [&](const std::string& id) {
+        return std::find(runningIds.begin(), runningIds.end(), id) != runningIds.end();
+    };
+    const bool hasSettingsEntry =
+        std::find(entries.begin(), entries.end(), ShellLayoutManager::RAIL_SYS_SETTINGS) != entries.end();
+
     std::vector<RailItem> items;
-    items.reserve(entries.size());
+    items.reserve(entries.size() + runningIds.size());
 
     for (const auto& entryId : entries) {
         if (entryId == ShellLayoutManager::RAIL_SYS_HOME) {
@@ -742,7 +749,9 @@ void UIManager::rebuildHeaderRail() {
                 "",
                 LV_SYMBOL_HOME,
                 0,
-                [this]() { this->returnToRootView(); }
+                false,
+                [this]() { this->returnToRootView(); },
+                nullptr
             });
         } else if (entryId == ShellLayoutManager::RAIL_SYS_APPS) {
             items.push_back({
@@ -750,25 +759,30 @@ void UIManager::rebuildHeaderRail() {
                 "",
                 LV_SYMBOL_LIST,
                 0,
-                [this]() { this->openAppDrawer(); }
+                false,
+                [this]() { this->openAppDrawer(); },
+                nullptr
             });
         } else if (entryId == ShellLayoutManager::RAIL_SYS_SETTINGS) {
 #if !CBDOS_FEATURE_KIOSK_LOCK
+            bool cfgRunning = isRunningId("config");
             items.push_back({
                 entryId,
                 "",
                 LV_SYMBOL_SETTINGS,
                 0,
+                cfgRunning,
                 [this]() {
                     if (!m_viewStack.empty() && m_viewStack.back() &&
                         m_viewStack.back()->getViewName() == cbdos::lang::tr(cbdos::lang::StrId::STR_CFG_TITLE)) {
                         return;
                     }
-                    const auto* app = AppRegistry::getInstance().findApp("config");
-                    if (app && app->launchAction) {
-                        app->launchAction();
-                    }
-                }
+                    this->launchApp("config");
+                },
+                cfgRunning ? std::function<void()>([this]() {
+                    this->closeApp("config", false);
+                    this->showToast("App cerrada");
+                }) : nullptr
             });
 #endif
         } else {
@@ -778,11 +792,13 @@ void UIManager::rebuildHeaderRail() {
             std::string sym = app->icon.fallbackSymbol.empty() ? LV_SYMBOL_FILE : app->icon.fallbackSymbol;
             std::string appTitle = app->title;
             std::string appId = app->id;
+            bool running = isRunningId(appId);
             items.push_back({
                 app->id,
                 iconSrc,
                 sym,
                 app->accentColor,
+                running,
                 [this, appTitle, appId]() {
                     if (!m_viewStack.empty() && m_viewStack.back() &&
                         m_viewStack.back()->getViewName() == appTitle &&
@@ -790,9 +806,44 @@ void UIManager::rebuildHeaderRail() {
                         return;
                     }
                     this->launchApp(appId);
-                }
+                },
+                running ? std::function<void()>([this, appId]() {
+                    this->closeApp(appId, false);
+                    this->showToast("App cerrada");
+                }) : nullptr
             });
         }
+    }
+
+    // Apps abiertas (en stack o minimizadas) que no estén fijadas: ícono dinámico
+    for (const auto& runId : runningIds) {
+        if (std::find(entries.begin(), entries.end(), runId) != entries.end()) continue;
+        if (hasSettingsEntry && runId == "config") continue;
+        const AppDescriptor* app = registry.findApp(runId);
+        if (!app) continue;
+        std::string iconSrc = (app->icon.type == IconType::SYSTEM_BUILTIN) ? app->icon.source : "";
+        std::string sym = app->icon.fallbackSymbol.empty() ? LV_SYMBOL_FILE : app->icon.fallbackSymbol;
+        std::string appTitle = app->title;
+        std::string appId = app->id;
+        items.push_back({
+            app->id,
+            iconSrc,
+            sym,
+            app->accentColor,
+            true,
+            [this, appTitle, appId]() {
+                if (!m_viewStack.empty() && m_viewStack.back() &&
+                    m_viewStack.back()->getViewName() == appTitle &&
+                    m_viewStack.back()->getAppId() == appId) {
+                    return;
+                }
+                this->launchApp(appId);
+            },
+            [this, appId]() {
+                this->closeApp(appId, false);
+                this->showToast("App cerrada");
+            }
+        });
     }
 
     m_headerBar.setRailItems(items);
@@ -810,11 +861,14 @@ void UIManager::updateHeaderForStack() {
         } else if (viewName == cbdos::lang::tr(cbdos::lang::StrId::STR_CFG_TITLE)) {
             m_headerBar.setActiveRailItem(ShellLayoutManager::RAIL_SYS_SETTINGS);
         } else {
-            std::string matchedId;
-            for (const auto& app : AppRegistry::getInstance().getVisibleApps()) {
-                if (app.title == viewName) {
-                    matchedId = app.id;
-                    break;
+            std::string matchedId = m_viewStack.back()->getAppId();
+            if (matchedId.empty() || matchedId.rfind("sys:", 0) == 0) {
+                matchedId.clear();
+                for (const auto& app : AppRegistry::getInstance().getVisibleApps()) {
+                    if (app.title == viewName) {
+                        matchedId = app.id;
+                        break;
+                    }
                 }
             }
             m_headerBar.setActiveRailItem(matchedId);
@@ -918,7 +972,23 @@ void UIManager::popView(bool forceClose) {
         topView->onForceClose();
         showToast("App cerrada por completo");
     } else {
-        topView->onDestroy();
+        const std::string& topId = topView->getAppId();
+        const bool isRealApp = !topId.empty() && topId.rfind("sys:", 0) != 0;
+        const bool isRootOfApp = (m_viewStack.size() >= 2) &&
+            (!m_viewStack[m_viewStack.size() - 2] || m_viewStack[m_viewStack.size() - 2]->getAppId() != topId);
+
+        if (isRealApp && isRootOfApp) {
+            // Minimizar a segundo plano en vez de destruir (Volver != Cerrar)
+            if (topView->getViewRoot() && lv_obj_is_valid(topView->getViewRoot())) {
+                lv_obj_add_flag(topView->getViewRoot(), LV_OBJ_FLAG_HIDDEN);
+            }
+            auto it = std::find_if(m_backgroundViews.begin(), m_backgroundViews.end(),
+                [&](const std::shared_ptr<BaseView>& v) { return v && v->getAppId() == topId; });
+            if (it != m_backgroundViews.end()) *it = topView;
+            else m_backgroundViews.push_back(topView);
+        } else {
+            topView->onDestroy();
+        }
     }
     m_viewStack.pop_back();
     if (!m_focusStack.empty()) {
@@ -948,7 +1018,7 @@ void UIManager::popView(bool forceClose) {
         }
 
         current->onShow();
-        updateHeaderForStack();
+        rebuildHeaderRail(); // refresca íconos dinámicos de apps abiertas (y llama updateHeaderForStack)
 
         if (m_rootScreen && lv_obj_is_valid(m_rootScreen)) {
             lv_obj_update_layout(m_rootScreen);
@@ -1263,13 +1333,17 @@ void UIManager::showRunningAppsMenu() {
 }
 
 void UIManager::closeApp(const std::string& appId, bool reopenMenu) {
-    // Buscar en stack activo
+    bool closedAny = false;
+    bool closedTop = false;
+
+    // 1. Cerrar TODAS las instancias en el stack activo (puede haber subvistas con mismo appId)
     for (size_t i = m_viewStack.size(); i > 1; --i) {
         size_t idx = i - 1;
         auto v = m_viewStack[idx];
         if (v && v->getAppId() == appId) {
             bool wasTop = (idx == m_viewStack.size() - 1);
             if (wasTop) {
+                closedTop = true;
                 popView(true);
             } else {
                 v->onHide();
@@ -1282,23 +1356,29 @@ void UIManager::closeApp(const std::string& appId, bool reopenMenu) {
                     m_focusStack.erase(m_focusStack.begin() + idx);
                 }
             }
-            rebuildHeaderRail();
-            updateHeaderForStack();
-            if (reopenMenu && !getRunningAppIds().empty()) showRunningAppsMenu();
-            return;
+            closedAny = true;
         }
     }
-    // Buscar en background
-    for (size_t i = 0; i < m_backgroundViews.size(); ++i) {
-        auto v = m_backgroundViews[i];
+
+    // 2. Cerrar TODAS las instancias en segundo plano (sin return prematuro si también estaba en stack)
+    for (size_t i = m_backgroundViews.size(); i > 0; --i) {
+        size_t idx = i - 1;
+        auto v = m_backgroundViews[idx];
         if (v && v->getAppId() == appId) {
             v->onForceClose();
-            m_backgroundViews.erase(m_backgroundViews.begin() + i);
-            rebuildHeaderRail();
-            updateHeaderForStack();
-            if (reopenMenu && !getRunningAppIds().empty()) showRunningAppsMenu();
-            return;
+            m_backgroundViews.erase(m_backgroundViews.begin() + idx);
+            closedAny = true;
         }
+    }
+
+    if (closedAny) {
+        if (!closedTop) {
+            rebuildHeaderRail();
+        } else {
+            // popView(true) ya llama rebuildHeaderRail(), aseguramos estado al día tras limpiar background
+            rebuildHeaderRail();
+        }
+        if (reopenMenu && !getRunningAppIds().empty()) showRunningAppsMenu();
     }
 }
 

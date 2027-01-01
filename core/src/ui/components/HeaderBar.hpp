@@ -28,7 +28,9 @@ struct RailItem {
     std::string iconSource;   // ID de SystemIcons (ARGB8888 real), vacío = usa symbol
     std::string symbol;
     uint32_t accentColor = 0; // 0 = usa color por defecto del tema
+    bool isRunning = false;   // App abierta (activa o en segundo plano) -> indicador estilo dock
     std::function<void()> onClick;
+    std::function<void()> onLongPress;
 };
 
 class HeaderBar {
@@ -104,10 +106,14 @@ private:
         std::string iconSource;
         std::string symbol;
         uint32_t accentColor = 0;
+        bool isRunning = false;
+        bool longPressTriggered = false;
         std::function<void()> onClick;
+        std::function<void()> onLongPress;
         lv_obj_t* btn = nullptr;
         lv_obj_t* lbl = nullptr;
         lv_obj_t* iconImg = nullptr;
+        lv_obj_t* runDot = nullptr;
     };
 
     lv_obj_t* m_parentScreen;
