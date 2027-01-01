@@ -240,8 +240,28 @@ static void cmdScreenshot(const std::string& args, const CommandContext& ctx) {
     } else if (args.find("fab off") != std::string::npos) {
         cbdos::capture::setFloatingButtonEnabled(false);
         say("[CAP] Boton flotante desactivado\n");
+    } else if (args.find("rec start") != std::string::npos) {
+        if (cbdos::capture::isRecording()) { say("[CAP] Grabacion ya en curso\n"); return; }
+        // fps/quality opcionales: "rec start 8 70"
+        uint32_t fps = 6, q = 70;
+        std::sscanf(args.c_str(), "rec start %u %u", (unsigned*)&fps, (unsigned*)&q);
+        if (!cbdos::capture::startRecording((uint8_t)fps, (uint8_t)q)) {
+            say(cbdos::capture::hasEncoder() ? "[CAP] No se pudo iniciar grabacion\n" : "[CAP] Sin encoder en esta placa\n");
+        } else {
+            char buf[96]; std::snprintf(buf, sizeof(buf), "[CAP] Grabando pantalla (%ufps q%u) -> SD/captures\n", (unsigned)fps, (unsigned)q); say(buf);
+        }
+    } else if (args.find("rec stop") != std::string::npos) {
+        if (!cbdos::capture::stopRecording()) say("[CAP] No hay grabacion activa\n");
+        else say("[CAP] Deteniendo grabacion... (se guarda por notificacion)\n");
+    } else if (args.find("rec status") != std::string::npos) {
+        if (cbdos::capture::isRecording()) {
+            std::string p = cbdos::capture::currentRecordingPath();
+            std::string msg = "[CAP] Grabando: " + p + "\n"; say(msg.c_str());
+        } else {
+            say("[CAP] Grabacion inactiva\n");
+        }
     } else if (!cbdos::capture::requestScreenshot()) {
-        say(cbdos::capture::hasEncoder() ? "[CAP] Captura en curso\n" : "[CAP] Sin encoder en esta placa\n");
+        say(cbdos::capture::hasEncoder() ? "[CAP] Ocupado (captura/grabacion en curso)\n" : "[CAP] Sin encoder en esta placa\n");
     } else {
         say("[CAP] Captura solicitada (resultado por notificacion)\n");
     }
@@ -553,7 +573,9 @@ static void cmdHelp(const std::string& args, const CommandContext& ctx) {
         "  info                   Identidad del firmware y hardware\n"
         "  temp [-c N] [-i T]     Temperatura del SoC (ej: temp -c 10 -i 50ms)\n"
         "  mem [-c N] [-i T]      Métricas de memoria Heap y PSRAM libre\n"
-        "  screenshot [fab on|off] Captura JPEG a /sdcard/captures o boton flotante\n"
+        "  screenshot [fab on|off]  Foto JPEG a /sdcard/captures (o boton flotante)\n"
+        "  screenshot rec start [fps] [q]  Grabar pantalla AVI/MJPEG a SD (demo)\n"
+        "  screenshot rec stop|status      Detener/estado de grabacion\n"
         "  uptime                 Tiempo de actividad del sistema\n"
         "  layout [auto|top|docked|overlay]  Cambiar barra del sistema en caliente\n"
         "  cam [i2c|probe|status|test]       Diagnostico y prueba real de camara\n"

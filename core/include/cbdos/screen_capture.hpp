@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace cbdos {
@@ -25,6 +26,12 @@ bool hasEncoder();
 // El resultado (ruta guardada o error) se informa vía NotificationCenter.
 bool requestScreenshot();
 bool isBusy();
+
+// Grabación de pantalla (MJPEG/AVI) para demos. Usa el encoder HW del BSP.
+bool startRecording(uint8_t fps = 6, uint8_t quality = 70);
+bool stopRecording();
+bool isRecording();
+std::string currentRecordingPath();
 
 // Botón flotante de captura (capa superior de LVGL, excluido de las capturas).
 void setFloatingButtonEnabled(bool enabled); // persiste la preferencia
