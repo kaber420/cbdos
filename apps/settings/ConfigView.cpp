@@ -7,6 +7,7 @@
 #include "pages/SecurityConfigView.hpp"
 #include "pages/ShellConfigView.hpp"
 #include "pages/PermissionsConfigView.hpp"
+#include "pages/TaskManagerView.hpp"
 #include "pages/SystemInfoView.hpp"
 #include "modals/AboutModal.hpp"
 #include "modals/LanguageModal.hpp"
@@ -154,6 +155,8 @@ void ConfigView::btn_event_cb(lv_event_t * e) {
             UIManager::getInstance().pushView(std::make_shared<ShellConfigView>());
         } else if (id == 13) {
             UIManager::getInstance().pushView(std::make_shared<PermissionsConfigView>());
+        } else if (id == 14) {
+            UIManager::getInstance().pushView(std::make_shared<TaskManagerView>());
         }
     }
 }
@@ -187,6 +190,7 @@ bool ConfigView::onCreate(lv_obj_t* parent) {
         {cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::CFG_SYS_POWER), cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::CFG_SYS_POWER_SUB), 4},
         {cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::SEC_POLICY_TITLE), secSub, 11},
         {cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::CFG_PERMISSIONS), cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::CFG_PERMISSIONS_SUB), 13},
+        {"Task Manager", "Servicios, RAM y tareas FreeRTOS", 14},
         {cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::CFG_NET), cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::CFG_NET_SUB), 1},
         {cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::CFG_DATETIME), cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::CFG_DATETIME_SUB), 3},
         {cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::CFG_STORAGE), cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::CFG_STORAGE_SUB), 2},

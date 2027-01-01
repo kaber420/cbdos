@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cbdos/ble_types.hpp"
+#include "cbdos/IService.hpp"
 #include <vector>
 #include <string>
 #include <functional>
@@ -22,7 +23,7 @@ using BleSpamAlertCallback = std::function<void(const radio::BleSpamAlert& alert
 /**
  * @brief Servicio central de BLE Shield: Air Recon, Geiger Tracker y Spam IDS
  */
-class BleShieldService {
+class BleShieldService : public cbdos::IService {
 public:
     static BleShieldService& getInstance();
 
@@ -32,6 +33,16 @@ public:
     void stopScan();
     bool isScanning() const { return m_scanning; }
     void shutdownAndReleaseMemory();
+
+    // IService
+    const char* name() const override { return "ble_shield"; }
+    bool isRunning() const override { return isScanning(); }
+    bool start() override {
+        if (!init()) return false;
+        startScan();
+        return isScanning();
+    }
+    void stop() override { shutdownAndReleaseMemory(); }
 
     // Procesamiento de paquetes de radio (GAP Advertising)
     void processRawPacket(const radio::BleRawPacket& pkt);

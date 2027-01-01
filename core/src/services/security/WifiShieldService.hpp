@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cbdos/wifi_types.hpp"
+#include "cbdos/IService.hpp"
 #include <atomic>
 #include <vector>
 #include <string>
@@ -25,13 +26,22 @@ using WifiAlertCallback = std::function<void(const radio::WifiAlert& alert)>;
  * @brief Servicio central de Wi-Fi Shield: Recon pasivo, IDS Sentinel y Sniffer.
  * Logica 100% agnostica de plataforma; el acceso a la radio se inyecta via HAL.
  */
-class WifiShieldService {
+class WifiShieldService : public cbdos::IService {
 public:
     static WifiShieldService& getInstance();
 
     // Ciclo de vida
     bool init();
     void shutdownAndReleaseMemory();
+
+    // IService
+    const char* name() const override { return "wifi_shield"; }
+    bool isRunning() const override { return isScanning() || isSnifferEnabled(); }
+    bool start() override {
+        if (!init()) return false;
+        return startScan(0);
+    }
+    void stop() override { shutdownAndReleaseMemory(); }
 
     // Control de escaneo (Recon)
     bool startScan(uint32_t durationSeconds = 0);

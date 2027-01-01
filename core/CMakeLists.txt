@@ -85,6 +85,8 @@ set(CORE_SRCS
     "src/system/CameraBroker.cpp"
     "src/system/language.cpp"
     "src/system/PowerManager.cpp"
+    "src/system/ServiceManager.cpp"
+    "src/system/SystemMonitor.cpp"
     "src/system/usb_manager.cpp"
     "src/system/usb_host.cpp"
     "src/system/system_cli.cpp"

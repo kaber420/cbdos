@@ -22,6 +22,7 @@ set(APPS_SRCS
     "settings/pages/WallpaperConfigView.cpp"
     "settings/pages/ShellConfigView.cpp"
     "settings/pages/PermissionsConfigView.cpp"
+    "settings/pages/TaskManagerView.cpp"
     "settings/pages/SystemInfoView.cpp"
     "system/lua_runner/LuaRunnerView.cpp"
     "system/lua_runner/LuappView.cpp"
