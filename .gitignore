@@ -46,6 +46,8 @@ __pycache__/
 # --- Wallpapers / Assets pesados ---
 wallpapers/
 **/wallpapers/
+!core/src/ui/components/wallpapers/
+!core/src/ui/components/wallpapers/**
 
 # --- Archivos del Sistema Operativo ---
 .DS_Store
