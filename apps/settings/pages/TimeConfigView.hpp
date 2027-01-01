@@ -27,19 +27,27 @@ private:
 
     static void save_btn_cb(lv_event_t* e);
     static void sync_btn_cb(lv_event_t* e);
+    static void apply_manual_btn_cb(lv_event_t* e);
     static void timer_cb(lv_timer_t* timer);
 
     lv_obj_t* m_timeLabel;
     lv_obj_t* m_dateLabel;
     lv_obj_t* m_statusLabel;
+    lv_obj_t* m_rtcLabel;
     lv_obj_t* m_tzDropdown;
     lv_obj_t* m_dstSwitch;
     lv_obj_t* m_ntpSwitch;
     lv_obj_t* m_ntpDropdown;
+    lv_obj_t* m_dayDropdown;
+    lv_obj_t* m_monthDropdown;
+    lv_obj_t* m_yearDropdown;
+    lv_obj_t* m_hourDropdown;
+    lv_obj_t* m_minDropdown;
     lv_timer_t* m_clockTimer;
 
     void updateClockDisplay();
     void saveAndApply();
+    void applyManualDateTime();
 };
 
 } // namespace ui

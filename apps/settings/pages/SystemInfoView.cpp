@@ -8,6 +8,7 @@
 #include "cbdos/radio.hpp"
 #include "cbdos/storage.hpp"
 #include "cbdos/system.hpp"
+#include "cbdos/time.hpp"
 #include <cstdio>
 #include <ctime>
 #include <string>
@@ -326,13 +327,20 @@ void SystemInfoView::rebuildContent() {
         addInfoRow(netCard, isEn ? "Traffic:" : "Trafico:", pktsBuf, true);
     }
 
-    time_t rawtime = 0;
-    time(&rawtime);
+    time_t rawtime = cbdos::time::getEpoch();
     struct tm* timeinfo = localtime(&rawtime);
     char timeBuf[32];
     if (timeinfo && timeinfo->tm_year > (2020 - 1900)) {
-        snprintf(timeBuf, sizeof(timeBuf), "%02d:%02d:%02d (NTP)",
-                 timeinfo->tm_hour, timeinfo->tm_min, timeinfo->tm_sec);
+        const char* srcLabel = "Local";
+        switch (cbdos::time::getSource()) {
+            case cbdos::time::TimeSource::SNTP:  srcLabel = "SNTP"; break;
+            case cbdos::time::TimeSource::RTC:   srcLabel = "RTC"; break;
+            case cbdos::time::TimeSource::Tower: srcLabel = "Tower"; break;
+            case cbdos::time::TimeSource::Local: srcLabel = "Local"; break;
+            default:                             srcLabel = "Local"; break;
+        }
+        snprintf(timeBuf, sizeof(timeBuf), "%02d:%02d:%02d (%s)",
+                 timeinfo->tm_hour, timeinfo->tm_min, timeinfo->tm_sec, srcLabel);
         addInfoRow(netCard, isEn ? "System Time:" : "Hora sistema:", timeBuf, true);
     } else {
         addInfoRow(netCard, isEn ? "System Time:" : "Hora sistema:",

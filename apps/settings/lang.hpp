@@ -112,8 +112,16 @@ enum class Key : uint16_t {
     TIME_SYNC_NOW,
     TIME_ST_WIFI,
     TIME_ST_TOWER,
+    TIME_ST_RTC,
     TIME_ST_LOCAL,
     TIME_ST_UNSYNC,
+    TIME_RTC_OK,
+    TIME_RTC_VLF,
+    TIME_RTC_NONE,
+    TIME_MANUAL_TITLE,
+    TIME_MANUAL_APPLY,
+    TIME_MANUAL_APPLIED,
+    TIME_MANUAL_APPLIED_RTC,
     CFG_USB_SUB_FIDO,
     CFG_USB_SUB_CDC,
     PWR_BTN_BOOTLOADER,
@@ -257,8 +265,16 @@ inline const char* tr(Key id) {
             case Key::TIME_SYNC_NOW: return "Sync Now";
             case Key::TIME_ST_WIFI: return "Synced (Wi-Fi SNTP)";
             case Key::TIME_ST_TOWER: return "Synced (Tower/Gateway)";
+            case Key::TIME_ST_RTC: return "Synced (Hardware RTC)";
             case Key::TIME_ST_LOCAL: return "Synced (Local)";
             case Key::TIME_ST_UNSYNC: return "Unsynced / Local clock";
+            case Key::TIME_RTC_OK: return "Hardware RTC: Active";
+            case Key::TIME_RTC_VLF: return "Hardware RTC: Battery/VLF unset";
+            case Key::TIME_RTC_NONE: return "Hardware RTC: Not present";
+            case Key::TIME_MANUAL_TITLE: return "Manual Date & Time:";
+            case Key::TIME_MANUAL_APPLY: return "Apply Date & Time";
+            case Key::TIME_MANUAL_APPLIED: return "Date and time updated";
+            case Key::TIME_MANUAL_APPLIED_RTC: return "Date, time and RTC updated";
             case Key::CFG_USB_SUB_FIDO: return "Current: FIDO2 Key";
             case Key::CFG_USB_SUB_CDC: return "Current: CDC Console";
             case Key::PWR_BTN_BOOTLOADER: return "Bootloader Mode (Flasher)";
@@ -399,8 +415,16 @@ inline const char* tr(Key id) {
         case Key::TIME_SYNC_NOW: return "Sincronizar Ahora";
         case Key::TIME_ST_WIFI: return "Sincronizado (Wi-Fi SNTP)";
         case Key::TIME_ST_TOWER: return "Sincronizado (Torre/Gateway)";
+        case Key::TIME_ST_RTC: return "Sincronizado (RTC Hardware)";
         case Key::TIME_ST_LOCAL: return "Sincronizado (Local)";
         case Key::TIME_ST_UNSYNC: return "Sin sincronizar / Reloj local";
+        case Key::TIME_RTC_OK: return "RTC Hardware: Activo";
+        case Key::TIME_RTC_VLF: return "RTC Hardware: Sin hora valida (VLF)";
+        case Key::TIME_RTC_NONE: return "RTC Hardware: No disponible";
+        case Key::TIME_MANUAL_TITLE: return "Ajuste Manual de Fecha y Hora:";
+        case Key::TIME_MANUAL_APPLY: return "Aplicar Fecha y Hora";
+        case Key::TIME_MANUAL_APPLIED: return "Fecha y hora actualizadas";
+        case Key::TIME_MANUAL_APPLIED_RTC: return "Fecha, hora y RTC actualizados";
         case Key::CFG_USB_SUB_FIDO: return "Actual: Llave FIDO2";
         case Key::CFG_USB_SUB_CDC: return "Actual: Consola CDC";
         case Key::PWR_BTN_BOOTLOADER: return "Modo Bootloader (Flasheo)";

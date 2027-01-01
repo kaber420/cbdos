@@ -7,6 +7,7 @@
 #include "../lang.hpp"
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 
 namespace cbdos {
 namespace ui {
@@ -43,10 +44,16 @@ TimeConfigView::TimeConfigView()
       m_timeLabel(nullptr),
       m_dateLabel(nullptr),
       m_statusLabel(nullptr),
+      m_rtcLabel(nullptr),
       m_tzDropdown(nullptr),
       m_dstSwitch(nullptr),
       m_ntpSwitch(nullptr),
       m_ntpDropdown(nullptr),
+      m_dayDropdown(nullptr),
+      m_monthDropdown(nullptr),
+      m_yearDropdown(nullptr),
+      m_hourDropdown(nullptr),
+      m_minDropdown(nullptr),
       m_clockTimer(nullptr) {
 }
 
@@ -85,6 +92,8 @@ void TimeConfigView::updateClockDisplay() {
                 lv_label_set_text_fmt(m_statusLabel, "%s %s", LV_SYMBOL_OK, cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::TIME_ST_WIFI));
             } else if (src == cbdos::time::TimeSource::Tower) {
                 lv_label_set_text_fmt(m_statusLabel, "%s %s", LV_SYMBOL_OK, cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::TIME_ST_TOWER));
+            } else if (src == cbdos::time::TimeSource::RTC) {
+                lv_label_set_text_fmt(m_statusLabel, "%s %s", LV_SYMBOL_OK, cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::TIME_ST_RTC));
             } else {
                 lv_label_set_text_fmt(m_statusLabel, "%s %s", LV_SYMBOL_OK, cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::TIME_ST_LOCAL));
             }
@@ -92,6 +101,24 @@ void TimeConfigView::updateClockDisplay() {
         } else {
             lv_label_set_text_fmt(m_statusLabel, "%s %s", LV_SYMBOL_WARNING, cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::TIME_ST_UNSYNC));
             lv_obj_set_style_text_color(m_statusLabel, lv_color_hex(0xF59E0B), 0); // Amarillo
+        }
+    }
+
+    if (m_rtcLabel && lv_obj_is_valid(m_rtcLabel)) {
+        using cbdos::apps::settings::lang::Key;
+        using cbdos::apps::settings::lang::tr;
+        if (!cbdos::time::hasRtc()) {
+            lv_label_set_text(m_rtcLabel, tr(Key::TIME_RTC_NONE));
+            lv_obj_set_style_text_color(m_rtcLabel, DefaultTheme::getMutedTextColor(), 0);
+        } else {
+            time_t rtcEpoch = 0;
+            if (cbdos::time::readRtcEpoch(rtcEpoch)) {
+                lv_label_set_text_fmt(m_rtcLabel, "%s %s", LV_SYMBOL_OK, tr(Key::TIME_RTC_OK));
+                lv_obj_set_style_text_color(m_rtcLabel, lv_color_hex(0x10B981), 0);
+            } else {
+                lv_label_set_text_fmt(m_rtcLabel, "%s %s", LV_SYMBOL_WARNING, tr(Key::TIME_RTC_VLF));
+                lv_obj_set_style_text_color(m_rtcLabel, lv_color_hex(0xF59E0B), 0);
+            }
         }
     }
 }
@@ -117,6 +144,79 @@ void TimeConfigView::sync_btn_cb(lv_event_t* e) {
             view->updateClockDisplay();
         }
     }
+}
+
+void TimeConfigView::apply_manual_btn_cb(lv_event_t* e) {
+    if (lv_event_get_code(e) == LV_EVENT_CLICKED) {
+        TimeConfigView* view = static_cast<TimeConfigView*>(lv_event_get_user_data(e));
+        if (view) {
+            view->applyManualDateTime();
+        }
+    }
+}
+
+static int daysInMonth(int year, int month) {
+    static const int kDays[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    if (month < 1 || month > 12) return 31;
+    if (month == 2) {
+        bool leap = ((year % 4 == 0) && (year % 100 != 0)) || (year % 400 == 0);
+        return leap ? 29 : 28;
+    }
+    return kDays[month - 1];
+}
+
+void TimeConfigView::applyManualDateTime() {
+    if (!m_dayDropdown || !m_monthDropdown || !m_yearDropdown ||
+        !m_hourDropdown || !m_minDropdown) {
+        return;
+    }
+
+    // Aplicar zona horaria y DST seleccionados para que mktime() use el TZ correcto
+    TimeConfig cfg;
+    ConfigManager::getInstance().loadTime(cfg);
+    if (m_tzDropdown && lv_obj_is_valid(m_tzDropdown)) {
+        uint32_t selIdx = lv_dropdown_get_selected(m_tzDropdown);
+        if (selIdx < s_tzPresets.size()) {
+            cfg.gmtOffsetSeconds = s_tzPresets[selIdx].offsetSec;
+        }
+    }
+    if (m_dstSwitch && lv_obj_is_valid(m_dstSwitch)) {
+        cfg.daylightOffsetSeconds = lv_obj_has_state(m_dstSwitch, LV_STATE_CHECKED) ? 3600 : 0;
+    }
+    ConfigManager::getInstance().saveTime(cfg);
+    cbdos::time::setTimezone(cfg.gmtOffsetSeconds, cfg.daylightOffsetSeconds);
+
+    int year = 2024 + static_cast<int>(lv_dropdown_get_selected(m_yearDropdown));
+    int month = 1 + static_cast<int>(lv_dropdown_get_selected(m_monthDropdown));
+    int day = 1 + static_cast<int>(lv_dropdown_get_selected(m_dayDropdown));
+    int maxDay = daysInMonth(year, month);
+    if (day > maxDay) {
+        day = maxDay;
+        lv_dropdown_set_selected(m_dayDropdown, static_cast<uint32_t>(day - 1));
+    }
+    int hour = static_cast<int>(lv_dropdown_get_selected(m_hourDropdown));
+    int minute = static_cast<int>(lv_dropdown_get_selected(m_minDropdown));
+
+    struct tm t = {};
+    t.tm_year = year - 1900;
+    t.tm_mon = month - 1;
+    t.tm_mday = day;
+    t.tm_hour = hour;
+    t.tm_min = minute;
+    t.tm_sec = 0;
+    t.tm_isdst = -1;
+
+    time_t ep = mktime(&t);
+    if (ep < 1704067200) {
+        return;
+    }
+
+    cbdos::time::setEpoch(ep, cbdos::time::TimeSource::Local);
+    updateClockDisplay();
+
+    using cbdos::apps::settings::lang::Key;
+    using cbdos::apps::settings::lang::tr;
+    UIManager::showToast(tr(cbdos::time::hasRtc() ? Key::TIME_MANUAL_APPLIED_RTC : Key::TIME_MANUAL_APPLIED));
 }
 
 void TimeConfigView::saveAndApply() {
@@ -202,7 +302,109 @@ bool TimeConfigView::onCreate(lv_obj_t* parent) {
     lv_obj_set_style_text_font(m_statusLabel, &lv_font_montserrat_12, 0);
     lv_obj_set_style_margin_top(m_statusLabel, 4, 0);
 
+    m_rtcLabel = lv_label_create(clockCard);
+    lv_obj_set_style_text_font(m_rtcLabel, &lv_font_montserrat_12, 0);
+
     updateClockDisplay();
+
+    // ──────────────────────────────────────────────────────────
+    // 1b. Ajuste Manual de Fecha y Hora (escribe también al RTC)
+    // ──────────────────────────────────────────────────────────
+    lv_obj_t* manualLabel = lv_label_create(m_container);
+    lv_label_set_text(manualLabel, cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::TIME_MANUAL_TITLE));
+    lv_obj_set_style_text_color(manualLabel, DefaultTheme::getMutedTextColor(), 0);
+    lv_obj_set_style_text_font(manualLabel, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_margin_top(manualLabel, 4, 0);
+
+    lv_obj_t* manualCard = lv_obj_create(m_container);
+    lv_obj_set_width(manualCard, lv_pct(100));
+    lv_obj_set_height(manualCard, LV_SIZE_CONTENT);
+    DefaultTheme::applyRaisedCard(manualCard, 12);
+    lv_obj_set_flex_flow(manualCard, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(manualCard, 10, 0);
+    lv_obj_set_style_pad_row(manualCard, 8, 0);
+
+    int initYear = 2026, initMonth = 1, initDay = 1, initHour = 12, initMin = 0;
+    if (cbdos::time::isSynced()) {
+        time_t nowEp = cbdos::time::getEpoch();
+        struct tm nowTm = {};
+        if (localtime_r(&nowEp, &nowTm)) {
+            initYear = nowTm.tm_year + 1900;
+            initMonth = nowTm.tm_mon + 1;
+            initDay = nowTm.tm_mday;
+            initHour = nowTm.tm_hour;
+            initMin = nowTm.tm_min;
+        }
+    }
+    if (initYear < 2024) initYear = 2024;
+    if (initYear > 2035) initYear = 2035;
+
+    auto makeNumericOptions = [](int start, int end, const char* fmt) -> std::string {
+        std::string opts;
+        char num[16];
+        for (int v = start; v <= end; ++v) {
+            if (v > start) opts += "\n";
+            snprintf(num, sizeof(num), fmt, v);
+            opts += num;
+        }
+        return opts;
+    };
+
+    lv_obj_t* dateRow = lv_obj_create(manualCard);
+    lv_obj_set_width(dateRow, lv_pct(100));
+    lv_obj_set_height(dateRow, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(dateRow, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(dateRow, 0, 0);
+    lv_obj_set_style_pad_all(dateRow, 0, 0);
+    lv_obj_set_style_pad_column(dateRow, 6, 0);
+    lv_obj_set_flex_flow(dateRow, LV_FLEX_FLOW_ROW);
+
+    m_dayDropdown = lv_dropdown_create(dateRow);
+    lv_dropdown_set_options(m_dayDropdown, makeNumericOptions(1, 31, "%02d").c_str());
+    lv_dropdown_set_selected(m_dayDropdown, static_cast<uint32_t>(initDay - 1));
+    lv_obj_set_flex_grow(m_dayDropdown, 1);
+
+    m_monthDropdown = lv_dropdown_create(dateRow);
+    lv_dropdown_set_options(m_monthDropdown, makeNumericOptions(1, 12, "%02d").c_str());
+    lv_dropdown_set_selected(m_monthDropdown, static_cast<uint32_t>(initMonth - 1));
+    lv_obj_set_flex_grow(m_monthDropdown, 1);
+
+    m_yearDropdown = lv_dropdown_create(dateRow);
+    lv_dropdown_set_options(m_yearDropdown, makeNumericOptions(2024, 2035, "%04d").c_str());
+    lv_dropdown_set_selected(m_yearDropdown, static_cast<uint32_t>(initYear - 2024));
+    lv_obj_set_flex_grow(m_yearDropdown, 1);
+
+    lv_obj_t* timeRow = lv_obj_create(manualCard);
+    lv_obj_set_width(timeRow, lv_pct(100));
+    lv_obj_set_height(timeRow, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(timeRow, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(timeRow, 0, 0);
+    lv_obj_set_style_pad_all(timeRow, 0, 0);
+    lv_obj_set_style_pad_column(timeRow, 6, 0);
+    lv_obj_set_flex_flow(timeRow, LV_FLEX_FLOW_ROW);
+
+    m_hourDropdown = lv_dropdown_create(timeRow);
+    lv_dropdown_set_options(m_hourDropdown, makeNumericOptions(0, 23, "%02d").c_str());
+    lv_dropdown_set_selected(m_hourDropdown, static_cast<uint32_t>(initHour));
+    lv_obj_set_flex_grow(m_hourDropdown, 1);
+
+    m_minDropdown = lv_dropdown_create(timeRow);
+    lv_dropdown_set_options(m_minDropdown, makeNumericOptions(0, 59, "%02d").c_str());
+    lv_dropdown_set_selected(m_minDropdown, static_cast<uint32_t>(initMin));
+    lv_obj_set_flex_grow(m_minDropdown, 1);
+
+    lv_obj_t* applyManualBtn = lv_button_create(manualCard);
+    lv_obj_set_width(applyManualBtn, lv_pct(100));
+    lv_obj_set_height(applyManualBtn, 44);
+    DefaultTheme::applyButton(applyManualBtn, 12);
+    lv_obj_add_event_cb(applyManualBtn, apply_manual_btn_cb, LV_EVENT_CLICKED, this);
+
+    lv_obj_t* applyManualLbl = lv_label_create(applyManualBtn);
+    lv_label_set_text_fmt(applyManualLbl, "%s %s", LV_SYMBOL_OK,
+                          cbdos::apps::settings::lang::tr(cbdos::apps::settings::lang::Key::TIME_MANUAL_APPLY));
+    lv_obj_set_style_text_color(applyManualLbl, DefaultTheme::getTextColor(), 0);
+    lv_obj_set_style_text_font(applyManualLbl, &lv_font_montserrat_14, 0);
+    lv_obj_center(applyManualLbl);
 
     // ──────────────────────────────────────────────────────────
     // 2. Selector de Zona Horaria
