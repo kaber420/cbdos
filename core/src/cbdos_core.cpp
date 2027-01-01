@@ -72,7 +72,7 @@ namespace persistence {
 
 
 const char* getVersion() {
-    return "0.2.7-CyBerDeck";
+    return "0.2.8-alpha.1-CyBerDeck";
 }
 
 } // namespace cbdos

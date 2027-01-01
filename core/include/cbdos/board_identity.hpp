@@ -20,7 +20,7 @@ namespace cbdos {
 namespace board_identity {
 
 // Versión única del firmware. Actualizar en cada release.
-inline const char* version() { return "0.2.7"; }
+inline const char* version() { return "0.2.8-alpha.1"; }
 
 // Comandos / prefijos del protocolo v1.
 inline const char* kBannerPrefix = "CBDOS:BOARD=";
@@ -53,7 +53,7 @@ inline const BoardInfo* findBoard(const char* boardId) {
     return nullptr;
 }
 
-// "CBDOS:BOARD=jc1060p470 SOC=esp32-p4 REV=v3+ VER=0.2.7"
+// "CBDOS:BOARD=jc1060p470 SOC=esp32-p4 REV=v3+ VER=0.2.8-alpha.1"
 inline std::string bannerFor(const BoardInfo& b) {
     std::string s(kBannerPrefix);
     s += b.boardId;

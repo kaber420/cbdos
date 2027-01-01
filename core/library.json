@@ -1,6 +1,6 @@
 {
   "name": "cbdos-core",
-  "version": "0.2.7",
+  "version": "0.2.8-alpha.1",
   "description": "Core agnostico de CyBerDeck OS",
   "build": {
     "includeDir": "include",

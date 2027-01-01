@@ -58,7 +58,7 @@ static const char* const lang_es[] = {
     "Language: English. Rebooting...",             // 0x002D
     "Idioma: Espanol. Reiniciando...",             // 0x002E
     "CyBerDeck OS",                                // 0x002F
-    "Version 0.2.7 (Universal Core)",          // 0x0030
+    "Version 0.2.8-alpha.1 (Universal Core)",          // 0x0030
     "Autor / Mantenedor",                          // 0x0031
     "Repositorio Oficial",                         // 0x0032
     "Sitio Web",                                   // 0x0033
@@ -299,7 +299,7 @@ static const char* const lang_en[] = {
     "Language: English. Rebooting...",
     "Idioma: Espanol. Reiniciando...",
     "CyBerDeck OS",
-    "Version 0.2.7 (Universal Core)",
+    "Version 0.2.8-alpha.1 (Universal Core)",
     "Author / Maintainer",
     "Official Repository",
     "Website",
