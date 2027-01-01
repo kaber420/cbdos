@@ -287,6 +287,24 @@ static void recordTask(void*) {
 bool isRecording() { return s_recording.load(); }
 std::string currentRecordingPath() { return s_recordPath; }
 
+bool captureJpegFrame(std::vector<uint8_t>& out, uint8_t quality, uint16_t* outW, uint16_t* outH) {
+    if (!s_encoder) return false;
+    lv_draw_buf_t* snap = nullptr;
+    if (display::lock(300)) {
+        lv_obj_t* scr = lv_screen_active();
+        if (scr) snap = lv_snapshot_take(scr, LV_COLOR_FORMAT_RGB565);
+        display::unlock();
+    }
+    if (!snap) return false;
+    if (outW) *outW = snap->header.w;
+    if (outH) *outH = snap->header.h;
+    bool ok = s_encoder->encodeRgb565(static_cast<const uint8_t*>(snap->data),
+                                      snap->header.w, snap->header.h,
+                                      snap->header.stride, quality, out);
+    lv_draw_buf_destroy(snap);
+    return ok && !out.empty();
+}
+
 bool startRecording(uint8_t fps, uint8_t quality) {
     if (!s_encoder) return false;
     bool expected = false;

@@ -33,6 +33,9 @@ bool stopRecording();
 bool isRecording();
 std::string currentRecordingPath();
 
+// Captura un frame actual como JPEG (para webcam/streaming). Thread-safe con el hilo LVGL.
+bool captureJpegFrame(std::vector<uint8_t>& out, uint8_t quality = 70, uint16_t* outW = nullptr, uint16_t* outH = nullptr);
+
 // Botón flotante de captura (capa superior de LVGL, excluido de las capturas).
 void setFloatingButtonEnabled(bool enabled); // persiste la preferencia
 bool isFloatingButtonEnabled();
