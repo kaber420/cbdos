@@ -48,6 +48,7 @@ namespace bsp {
     void initUsbHostBackendP4();
     void initSystemConsoleP4();
     void registerScreenEncoder();
+    void initHwJpegDecoderP4();
     cbdos::time::ITimeProvider* getEspIdfTimeProvider();
 }
 }
@@ -174,6 +175,7 @@ extern "C" void app_main(void) {
 
     // 6. Inicializar Sistema de Interfaz Gráfica Universal
     if (LVGL_Port::getInstance().lock()) {
+        cbdos::bsp::initHwJpegDecoderP4();
         cbdos::ui::AppRegistry::getInstance().addAppProvider(cbdos::apps::registerAllApps);
         if (!cbdos::ui::init()) {
             cbdos::system::log(cbdos::system::LogLevel::Error, TAG, "Error inicializando UI Core");
