@@ -74,6 +74,15 @@ static std::string buildFileName(const char* prefix, const char* ext) {
     return name;
 }
 
+static lv_draw_buf_t* takeScreenSnapshot(lv_obj_t* scr) {
+#if defined(LV_USE_SNAPSHOT) && LV_USE_SNAPSHOT
+    return scr ? lv_snapshot_take(scr, LV_COLOR_FORMAT_RGB565) : nullptr;
+#else
+    (void)scr;
+    return nullptr;
+#endif
+}
+
 static void captureTask(void*) {
     struct Done { ~Done() { s_busy = false; cbdos::rtos::deleteTask(nullptr); } } done;
 
@@ -87,7 +96,7 @@ static void captureTask(void*) {
     lv_draw_buf_t* snap = nullptr;
     if (display::lock(1000)) {
         lv_obj_t* scr = lv_screen_active();
-        if (scr) snap = lv_snapshot_take(scr, LV_COLOR_FORMAT_RGB565);
+        snap = takeScreenSnapshot(scr);
         display::unlock();
     }
     if (!snap) {
@@ -234,7 +243,7 @@ static void recordTask(void*) {
         lv_draw_buf_t* snap = nullptr;
         if (display::lock(1000)) {
             lv_obj_t* scr = lv_screen_active();
-            if (scr) snap = lv_snapshot_take(scr, LV_COLOR_FORMAT_RGB565);
+            snap = takeScreenSnapshot(scr);
             display::unlock();
         }
         if (!snap) {
@@ -292,7 +301,7 @@ bool captureJpegFrame(std::vector<uint8_t>& out, uint8_t quality, uint16_t* outW
     lv_draw_buf_t* snap = nullptr;
     if (display::lock(300)) {
         lv_obj_t* scr = lv_screen_active();
-        if (scr) snap = lv_snapshot_take(scr, LV_COLOR_FORMAT_RGB565);
+        snap = takeScreenSnapshot(scr);
         display::unlock();
     }
     if (!snap) return false;

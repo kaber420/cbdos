@@ -47,6 +47,7 @@ namespace bsp {
     void initWifiStrikeP4();
     void initUsbHostBackendP4();
     void initSystemConsoleP4();
+    void registerScreenEncoder();
     cbdos::time::ITimeProvider* getEspIdfTimeProvider();
 }
 }
@@ -167,6 +168,9 @@ extern "C" void app_main(void) {
         cbdos::system::log(cbdos::system::LogLevel::Error, TAG, "Error inicializando LVGL 9.5 Port");
         return;
     }
+
+    // Registrar encoder JPEG HW para capturas/grabacion de pantalla
+    cbdos::bsp::registerScreenEncoder();
 
     // 6. Inicializar Sistema de Interfaz Gráfica Universal
     if (LVGL_Port::getInstance().lock()) {
