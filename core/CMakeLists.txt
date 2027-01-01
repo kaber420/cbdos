@@ -88,6 +88,8 @@ set(CORE_SRCS
     "src/system/usb_manager.cpp"
     "src/system/usb_host.cpp"
     "src/system/system_cli.cpp"
+    "src/system/ScreenCaptureService.cpp"
+    "src/ui/components/CaptureFab.cpp"
     "src/services/network/http_client.cpp"
     "src/services/network/network.cpp"
     "src/services/network/radio.cpp"

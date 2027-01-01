@@ -72,7 +72,7 @@ Con PMP + `U-mode` + `ecall` se puede construir un modelo de aislamiento tipo mi
 
 #### Requisitos técnicos clave al implementarlo
 * **Context Switch de FreeRTOS:** En cada cambio de tarea hacia/desde una app `U-mode`, el scheduler debe reprogramar las entradas PMP correspondientes a esa app (referencia técnica: arquitectura *ESP-Privilege-Separation* de Espressif y *FreeRTOS-MPU*).
-* **Validación de punteros en `M-mode` (*Confused Deputy*):** Si una app en `U-mode` llama a `CFST->readFile(path, buf, len)`, el handler en `M-mode` **debe verificar** que `path` y `[buf, buf + len)` pertenezcan a la región de memoria de esa app antes de escribir datos en `buf`; de lo contrario, la app podría engañar al kernel para sobrescribir memoria del propio kernel.
+* **Validación de punteros en `M-mode` (*Confused Deputy*):** Si una app en `U-mode` llama a `FST->readFile(path, buf, len)`, el handler en `M-mode` **debe verificar** que `path` y `[buf, buf + len)` pertenezcan a la región de memoria de esa app antes de escribir datos en `buf`; de lo contrario, la app podría engañar al kernel para sobrescribir memoria del propio kernel.
 * **Stack separado de kernel:** Cada tarea `U-mode` necesita un stack de usuario (accesible por PMP) y un stack de kernel (solo `M-mode`) para atender traps e interrupciones sin que la app pueda corromper el estado del manejador de excepciones.
 * **Nota sobre apps `.papp` de `ESP32_P4_Launcher`:** Las apps externas `.papp` pueden ofrecerse mediante `papp_runner.cbx` con proxies de permisos ABI, dejando claro al usuario que son binarios externos ejecutados bajo su propia responsabilidad.
 
@@ -83,7 +83,7 @@ Con PMP + `U-mode` + `ecall` se puede construir un modelo de aislamiento tipo mi
 ### 3.1 ¿Por qué WASM para aislamiento inmediato?
 WebAssembly ofrece **aislamiento estricto por diseño de software** sin necesidad de modificar FreeRTOS ni gestionar `U-mode`/PMP:
 
-* **Memoria lineal acotada:** Cada módulo `.wasm` solo ve un único bloque contiguo de memoria lineal (ej. 256 KB – 4 MB asignados en PSRAM vía `CMEM`). Cualquier acceso fuera de rango es detenido por la máquina virtual antes de tocar memoria real.
+* **Memoria lineal acotada:** Cada módulo `.wasm` solo ve un único bloque contiguo de memoria lineal (ej. 256 KB – 4 MB asignados en PSRAM vía `MEM`). Cualquier acceso fuera de rango es detenido por la máquina virtual antes de tocar memoria real.
 * **Cero acceso a punteros físicos ni MMIO:** El código `.wasm` no puede construir punteros a direcciones arbitrarias del ESP32-P4 ni acceder a registros de hardware.
 * **Modelo de capacidades puro (*Host Functions*):** Un módulo `.wasm` nace completamente aislado (no puede ni imprimir texto ni abrir archivos ni usar red). Solo puede invocar las *host functions* que el runtime `wasm.cbx` le registre explícitamente tras consultar el Gestor de Permisos de CBDos.
 * **Multi-lenguaje:** Permite desarrollar apps y plugins seguros en **Rust, C, C++, Zig, TinyGo o AssemblyScript**, compilando a un único binario `.wasm`.
@@ -107,7 +107,7 @@ WebAssembly ofrece **aislamiento estricto por diseño de software** sin necesida
    * Si tiene permiso `mic` → registra `cbdos_mic_open` / `cbdos_mic_read` (envueltas en el proxy que activa el indicador de micrófono en `HeaderBar`).
    * Si tiene permiso `net` → registra `cbdos_http_request` / `cbdos_ws_*` (opcionalmente filtradas por dominio).
    * Si tiene permiso `fs` → registra `cbdos_fs_*` confinadas con *path-jailing* a `/sd/cbdos/data/<app_id>/`.
-   * UI → expone puente seguro hacia `CLVG` / `CDIS` (handles opacos de widgets o framebuffer propio dentro de la memoria lineal de la app).
+   * UI → expone puente seguro hacia `LVGL` / `DISP` (handles opacos de widgets o framebuffer propio dentro de la memoria lineal de la app).
 4. **Protección contra cuelgues (Watchdog / Fuel):** En WAMR se puede activar terminación cooperativa o límite de ejecución para detener una app `.wasm` atrapada en un bucle infinito y liberar toda su memoria lineal en PSRAM limpiamente.
 
 ---
@@ -115,7 +115,7 @@ WebAssembly ofrece **aislamiento estricto por diseño de software** sin necesida
 ## 4. Hoja de Ruta Sugerida (Cuando se Retome este Tema)
 
 1. **Etapa A — Base `.cbx` y Permisos por ABI (Prerrequisito):**
-   * Completar el cargador `.cbx` en PSRAM y el Gestor de Permisos + Proxies (`MIC` en `HeaderBar`, *path-jailing* en `CFST`, revocación en caliente).
+   * Completar el cargador `.cbx` en PSRAM y el Gestor de Permisos + Proxies (`MIC` en `HeaderBar`, *path-jailing* en `FS`, revocación en caliente).
 2. **Etapa B — Sandboxing Real con `wasm.cbx` (Alto impacto, menor complejidad):**
    * Compilar `WAMR` (Fast Interpreter) o `wasm3` como app `.cbx` en PSRAM.
    * Definir el conjunto mínimo de *host functions* (`cbdos_wasm_abi`) conectadas a los proxies de permisos.

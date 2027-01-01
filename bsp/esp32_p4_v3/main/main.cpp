@@ -28,6 +28,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
+namespace cbdos { namespace bsp { void registerScreenEncoder(); } }
 namespace cbdos {
 namespace bsp {
     void initPersistenceBackend();
@@ -136,6 +137,7 @@ extern "C" void app_main(void) {
     // Inicializar Servicio de Hora NTP con zona horaria persistida
     TimeConfig timeCfg;
     ConfigManager::getInstance().loadTime(timeCfg);
+    cbdos::bsp::registerScreenEncoder();
     cbdos::time::init(cbdos::bsp::getEspIdfTimeProvider());
     cbdos::time::setNtpServer(timeCfg.ntpServer.c_str());
     cbdos::time::setTimezone(timeCfg.gmtOffsetSeconds, timeCfg.daylightOffsetSeconds);

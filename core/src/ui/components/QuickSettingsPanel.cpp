@@ -14,6 +14,7 @@
 #include "cbdos/security.hpp"
 #include "cbdos/language.hpp"
 #include "cbdos/ble.hpp"
+#include "cbdos/screen_capture.hpp"
 #include "cbdos/ble_transmitter.hpp"
 #include "BleShieldService.hpp"
 #include <algorithm>
@@ -123,6 +124,19 @@ void QuickSettingsPanel::wifi_switch_cb(lv_event_t* e) {
             cbdos::network::disconnectWifi();
         }
     }
+}
+
+void QuickSettingsPanel::capture_fab_switch_cb(lv_event_t* e) {
+    lv_obj_t* sw = (lv_obj_t*)lv_event_get_target(e);
+    if (!sw) return;
+    // Ya estamos en el hilo LVGL con el lock tomado: se aplica directo a la UI.
+    bool checked = lv_obj_has_state(sw, LV_STATE_CHECKED);
+    if (checked && !cbdos::capture::hasEncoder()) {
+        UIManager::showToast("Captura no disponible en esta placa");
+        lv_obj_remove_state(sw, LV_STATE_CHECKED);
+        return;
+    }
+    cbdos::capture::setFloatingButtonEnabledFromUi(checked);
 }
 
 void QuickSettingsPanel::ble_switch_cb(lv_event_t* e) {
@@ -324,6 +338,28 @@ void QuickSettingsPanel::toggle() {
     }
     lv_obj_add_event_cb(swBle, ble_switch_cb, LV_EVENT_VALUE_CHANGED, NULL);
     registerControl(swBle);
+
+    // Fila 1c: Botón flotante de captura de pantalla
+    lv_obj_t* rowCap = lv_obj_create(panelObj);
+    lv_obj_set_width(rowCap, lv_pct(100));
+    lv_obj_set_height(rowCap, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(rowCap, 0, 0);
+    lv_obj_set_style_border_width(rowCap, 0, 0);
+    lv_obj_set_style_pad_all(rowCap, 0, 0);
+    lv_obj_set_flex_flow(rowCap, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(rowCap, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    DefaultTheme::disableScroll(rowCap);
+
+    lv_obj_t* lblCap = lv_label_create(rowCap);
+    lv_label_set_text(lblCap, LV_SYMBOL_IMAGE " Boton de captura");
+    lv_obj_set_style_text_color(lblCap, DefaultTheme::getTextColor(), 0);
+    lv_obj_set_style_text_font(lblCap, &lv_font_montserrat_12, 0);
+
+    lv_obj_t* swCap = lv_switch_create(rowCap);
+    if (cbdos::capture::isFloatingButtonEnabled()) lv_obj_add_state(swCap, LV_STATE_CHECKED);
+    if (!cbdos::capture::hasEncoder()) lv_obj_add_state(swCap, LV_STATE_DISABLED);
+    lv_obj_add_event_cb(swCap, capture_fab_switch_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    registerControl(swCap);
 
     // Fila 2: Slider Volumen
     lv_obj_t* sliderVol = createSliderRow(panelObj, LV_SYMBOL_AUDIO " Volumen",

@@ -25,6 +25,7 @@ private:
     static void brightness_slider_cb(lv_event_t* e);
     static void wifi_switch_cb(lv_event_t* e);
     static void ble_switch_cb(lv_event_t* e);
+    static void capture_fab_switch_cb(lv_event_t* e);
     static void radio_mode_dropdown_cb(lv_event_t* e);
 };
 

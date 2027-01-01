@@ -1,4 +1,5 @@
 #include "UIManager.hpp"
+#include "components/CaptureFab.hpp"
 #include "modals/KerberosPromptModal.hpp"
 #include "modals/PermissionPromptModal.hpp"
 #include "modals/SystemModalCoordinator.hpp"
@@ -118,6 +119,7 @@ bool UIManager::init(lv_obj_t* rootScreen) {
     // 3. Aplicar Fondo de Pantalla (Wallpaper de fábrica o personalizado)
     WallpaperManager::getInstance().init();
     WallpaperManager::getInstance().applyWallpaper(m_rootScreen);
+    CaptureFab::restore(); // Botón flotante de captura (si está habilitado)
 
     // 4. Crear HeaderBar (TopBar / SideBarDocked / SideBarOverlay según política)
     uint8_t savedPolicy = ConfigManager::getInstance().getHeaderLayoutPolicy();

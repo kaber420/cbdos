@@ -33,6 +33,7 @@ idf_component_register(
         "../hal/hal_audio_p4.cpp"
         "../hal/hal_camera_p4.cpp"
         "../hal/hal_jpeg_lvgl_p4.cpp"
+        "../hal/hal_screen_encoder_p4.cpp"
         "../hal/hal_network_p4.cpp"
         "../hal/hal_storage_p4.cpp"
         "../hal/hal_persistence_p4.cpp"

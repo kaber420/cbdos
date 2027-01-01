@@ -2,6 +2,7 @@
 #include "cbdos/system.hpp"
 #include "cbdos/board_identity.hpp"
 #include "cbdos/camera.hpp"
+#include "cbdos/screen_capture.hpp"
 #include "cbdos/permissions.hpp"
 #include "cbdos_build_profile.h"
 #include "../ui/UIManager.hpp"
@@ -228,6 +229,21 @@ static void cmdTemp(const std::string& args, const CommandContext& ctx) {
         snprintf(buf, sizeof(buf), "--- Resumen Térmico (%u muestras a %ums, min: %.1f °C, max: %.1f °C) ---\n",
             (unsigned)opts.count, (unsigned)opts.intervalMs, minTemp, maxTemp);
         ctx.write(buf);
+    }
+}
+
+static void cmdScreenshot(const std::string& args, const CommandContext& ctx) {
+    auto say = [&](const char* m) { if (ctx.write) ctx.write(m); };
+    if (args.find("fab on") != std::string::npos) {
+        cbdos::capture::setFloatingButtonEnabled(true);
+        say("[CAP] Boton flotante activado\n");
+    } else if (args.find("fab off") != std::string::npos) {
+        cbdos::capture::setFloatingButtonEnabled(false);
+        say("[CAP] Boton flotante desactivado\n");
+    } else if (!cbdos::capture::requestScreenshot()) {
+        say(cbdos::capture::hasEncoder() ? "[CAP] Captura en curso\n" : "[CAP] Sin encoder en esta placa\n");
+    } else {
+        say("[CAP] Captura solicitada (resultado por notificacion)\n");
     }
 }
 
@@ -537,6 +553,7 @@ static void cmdHelp(const std::string& args, const CommandContext& ctx) {
         "  info                   Identidad del firmware y hardware\n"
         "  temp [-c N] [-i T]     Temperatura del SoC (ej: temp -c 10 -i 50ms)\n"
         "  mem [-c N] [-i T]      Métricas de memoria Heap y PSRAM libre\n"
+        "  screenshot [fab on|off] Captura JPEG a /sdcard/captures o boton flotante\n"
         "  uptime                 Tiempo de actividad del sistema\n"
         "  layout [auto|top|docked|overlay]  Cambiar barra del sistema en caliente\n"
         "  cam [i2c|probe|status|test]       Diagnostico y prueba real de camara\n"
@@ -560,6 +577,7 @@ void init() {
     registerCommand("info", cmdInfo);
     registerCommand("sys: temp", cmdTemp);
     registerCommand("temp", cmdTemp);
+    registerCommand("screenshot", cmdScreenshot);
     registerCommand("sys: mem", cmdMem);
     registerCommand("mem", cmdMem);
     registerCommand("sys: uptime", cmdUptime);

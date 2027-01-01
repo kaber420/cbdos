@@ -19,6 +19,15 @@ Permitir que aplicaciones y herramientas de CBDos se compilen de forma independi
 
 ---
 
+## 1.1 Convención de Nombres (Decidida)
+
+* **Símbolos C:** prefijo `cbd_` (tipos/funciones, ej. `cbd_iface_hdr_t`) y `CBD_` (constantes, ej. `CBD_SYS`). Se evita `cb_` porque en el código existente significa *callback* (`cb_arg`, `cb_ctx`).
+* **IDs de interfaz (FourCC):** neutros, sin prefijo del proyecto: `'SYS '`, `'MEM '`, `'LOG '`, `'RTOS'`, `'FS  '`, `'DISP'`, `'INPT'`, `'UI  '`, `'LVGL'`, `'AUDI'`, `'NET '`, `'BLE '`, `'RADI'`, `'USB '`. Un rebrand solo cambia los prefijos de símbolos, no el formato binario.
+* **Contenedor:** extensión `.cbx`, magic `CBX1`. Header público: `cbdos_abi.h`.
+* En las tablas de este documento los IDs se escriben sin espacios de relleno (`SYS`, `FS`).
+
+---
+
 ## 2. Arquitectura General en Capas
 
 ```
@@ -30,8 +39,8 @@ Permitir que aplicaciones y herramientas de CBDos se compilen de forma independi
 │  Reconstruye std::string / std::vector en el heap propio de la app │
 ├─────────────────────────── ABI C (PSRAM) ──────────────────────────┤
 │  Tabla de interfaces versionadas (cbdos_abi.h)                     │
-│  CB_SYS · CB_MEM · CB_LOG · CB_RTOS · CB_FS · CB_DISP · CB_INPT    │
-│  CB_UI  · CB_LVGL· CB_AUDI· CB_NET  · CB_BLE· CB_RADI · CB_USB ... │
+│  CBD_SYS · CBD_MEM · CBD_LOG · CBD_RTOS · CBD_FS · CBD_DISP · CBD_INPT    │
+│  CBD_UI  · CBD_LVGL· CBD_AUDI· CBD_NET  · CBD_BLE· CBD_RADI · CBD_USB ... │
 ├─────────────────────────── Host (Flash) ───────────────────────────┤
 │  Cargador PSRAM (cbdos_loader) + Resource Tracker                  │
 │  Proveedores C -> cbdos::* (core/ + bsp/esp32_p4_jc4880/hal/)      │
@@ -79,42 +88,42 @@ Inspirado en el formato `PAP2` de `papp_abi.h`, el archivo `.cbx` (CBDos Executa
 ### 4.1 Cabecera común e Import Table
 
 ```c
-#define CB_FOURCC(a, b, c, d) \
+#define CBD_FOURCC(a, b, c, d) \
     ((uint32_t)(a) | ((uint32_t)(b) << 8) | ((uint32_t)(c) << 16) | ((uint32_t)(d) << 24))
 
 typedef struct {
-    uint32_t id;       /* Ej. CB_FOURCC('C','F','S','1') */
+    uint32_t id;       /* Ej. CBD_FOURCC('F','S',' ',' ') */
     uint16_t version;  /* Versión provista por el firmware host */
     uint16_t size;     /* sizeof(struct) del proveedor para chequeo seguro */
-} cb_iface_hdr_t;
+} cbd_iface_hdr_t;
 
 typedef struct {
     uint32_t id;
     uint16_t min_version;
     uint8_t  flags;    /* 0 = REQUIRED, 1 = OPTIONAL */
     uint8_t  reserved;
-    const cb_iface_hdr_t* ptr; /* Rellenado por el loader antes de main() */
-} cb_import_t;
+    const cbd_iface_hdr_t* ptr; /* Rellenado por el loader antes de main() */
+} cbd_import_t;
 ```
 
 ### 4.2 Mapa de Interfaces 1-a-1 con `core/include/cbdos/`
 
 | ID ABI | Subsistema CBDos (`core/include/cbdos/`) | Estrategia de Frontera C (1-a-1) |
 | :--- | :--- | :--- |
-| `CSYS` | `system.hpp`, `board_identity.hpp`, `time.hpp` | Versión de CBDos, `board_id`, `time_us`, epoch/NTP, salida controlada (`exit(code)`). |
-| `CMEM` | `memory.hpp` | `alloc_psram`, `realloc_psram`, `alloc_dma`, `alloc_internal`, `realloc_internal`, `free_mem` (rastreadas por app). |
-| `CLOG` | `log.hpp` | `write(level, tag, msg)` (formateado en el lado de la app con `vsnprintf` hacia la función C). |
-| `CRTO` | `rtos.hpp` | `createTask`, `deleteTask`, `sleepMs`, `createMutex`, `lockMutex`, `unlockMutex`, `deleteMutex` (registradas en el tracker). |
-| `CFST` | `storage.hpp` | `mountSd`, `unmountSd`, `isSdMounted`, `fileExists`, `deleteFile`, `copyFile`, `makeDir`, `getStats(type, &c_stats)`, `readFile`/`writeFile` con buffers C, `listDir(path, includeDeleted, cb, ctx)` + stream I/O (`open`/`read`/`write`/`seek`/`close` para hooks `stdio`). |
-| `CDIS` | `display.hpp` | `getCapabilities(&caps)`, `setBrightness`, `getBrightness`, `getFramebuffer`, `flush`, `lock`, `unlock`, `setOrientation`, `getOrientation`, `isLandscape` (1-a-1 directo). |
-| `CINP` | `input.hpp` | Eventos táctiles, teclado físico/USB HID y botones del sistema. |
-| `CUII` | `ui.hpp` + `BaseView` / `HeaderBar` | `showNotification`, `openDashboard`, `toggleQuickSettings`, registro de vista raíz en el contenedor de CBDos y ciclo de vida de la vista. |
-| `CLVG` | LVGL 9.5 (`LVGL_Port.cpp`) | Tabla curada/generada de símbolos LVGL 9.5 usados por las apps (`lv_obj_*`, `lv_label_*`, `lv_btn_*`, estilos, timers) para evitar duplicar ~600 KB de LVGL por app. |
-| `CAUD` | `audio.hpp` | `IAudioSink` (`init`, `deinit`, `write`, `setVolume`, `getVolume`, `setSampleRate`, `mute`, `playTone`) e `IAudioSource` (`init`, `deinit`, `read`, `setMicGain`, `getPeakLevel`). |
-| `CNET` | `network.hpp`, `http.hpp`, `socket.hpp` | `connectWifi`, `connectWifiStatic`, `disconnectWifi`, `getStatus`, `isConnected`, `getIpAddress(buf, len)`, `getRssi`, Ethernet stats/config y cliente HTTP/Sockets planos. |
-| `CBLE` | `ble.hpp` | Escaneo GAP, conexión/GATT y payloads BLE sin estructuras STL. |
-| `CRAD` | `radio.hpp`, `mesh/*`, `uart.hpp`, `gpio.hpp` | Interfaces opcionales (`OPTIONAL`) para módulos especializados (radio, mesh, UART, GPIO) según permisos del manifiesto. |
-| `CUSB` | `usb_manager.hpp`, `usb_host.hpp`, `hid.hpp` | Consulta de modo USB activo (`UsbManager`) y acceso controlado a HID/Host. |
+| `SYS` | `system.hpp`, `board_identity.hpp`, `time.hpp` | Versión de CBDos, `board_id`, `time_us`, epoch/NTP, salida controlada (`exit(code)`). |
+| `MEM` | `memory.hpp` | `alloc_psram`, `realloc_psram`, `alloc_dma`, `alloc_internal`, `realloc_internal`, `free_mem` (rastreadas por app). |
+| `LOG` | `log.hpp` | `write(level, tag, msg)` (formateado en el lado de la app con `vsnprintf` hacia la función C). |
+| `RTOS` | `rtos.hpp` | `createTask`, `deleteTask`, `sleepMs`, `createMutex`, `lockMutex`, `unlockMutex`, `deleteMutex` (registradas en el tracker). |
+| `FS` | `storage.hpp` | `mountSd`, `unmountSd`, `isSdMounted`, `fileExists`, `deleteFile`, `copyFile`, `makeDir`, `getStats(type, &c_stats)`, `readFile`/`writeFile` con buffers C, `listDir(path, includeDeleted, cb, ctx)` + stream I/O (`open`/`read`/`write`/`seek`/`close` para hooks `stdio`). |
+| `DISP` | `display.hpp` | `getCapabilities(&caps)`, `setBrightness`, `getBrightness`, `getFramebuffer`, `flush`, `lock`, `unlock`, `setOrientation`, `getOrientation`, `isLandscape` (1-a-1 directo). |
+| `INPT` | `input.hpp` | Eventos táctiles, teclado físico/USB HID y botones del sistema. |
+| `UI` | `ui.hpp` + `BaseView` / `HeaderBar` | `showNotification`, `openDashboard`, `toggleQuickSettings`, registro de vista raíz en el contenedor de CBDos y ciclo de vida de la vista. |
+| `LVGL` | LVGL 9.5 (`LVGL_Port.cpp`) | Tabla curada/generada de símbolos LVGL 9.5 usados por las apps (`lv_obj_*`, `lv_label_*`, `lv_btn_*`, estilos, timers) para evitar duplicar ~600 KB de LVGL por app. |
+| `AUDI` | `audio.hpp` | `IAudioSink` (`init`, `deinit`, `write`, `setVolume`, `getVolume`, `setSampleRate`, `mute`, `playTone`) e `IAudioSource` (`init`, `deinit`, `read`, `setMicGain`, `getPeakLevel`). |
+| `NET` | `network.hpp`, `http.hpp`, `socket.hpp` | `connectWifi`, `connectWifiStatic`, `disconnectWifi`, `getStatus`, `isConnected`, `getIpAddress(buf, len)`, `getRssi`, Ethernet stats/config y cliente HTTP/Sockets planos. |
+| `BLE` | `ble.hpp` | Escaneo GAP, conexión/GATT y payloads BLE sin estructuras STL. |
+| `RADI` | `radio.hpp`, `mesh/*`, `uart.hpp`, `gpio.hpp` | Interfaces opcionales (`OPTIONAL`) para módulos especializados (radio, mesh, UART, GPIO) según permisos del manifiesto. |
+| `USB` | `usb_manager.hpp`, `usb_host.hpp`, `hid.hpp` | Consulta de modo USB activo (`UsbManager`) y acceso controlado a HID/Host. |
 
 ---
 
@@ -130,7 +139,7 @@ namespace cbdos::display {
         g_abi.disp->set_brightness(percent);
     }
     DisplayCaps getCapabilities() {
-        cb_display_caps_t c{};
+        cbd_display_caps_t c{};
         g_abi.disp->get_capabilities(&c);
         return DisplayCaps{c.width, c.height, c.has_hw_2d, c.target_fps, c.is_touch_supported};
     }
@@ -144,7 +153,7 @@ namespace cbdos::storage {
     std::vector<FileEntry> listDir(const char* path, bool includeDeleted) {
         std::vector<FileEntry> result;
         g_abi.fs->list_dir(path, includeDeleted,
-            [](const cb_file_entry_t* e, void* ctx) {
+            [](const cbd_file_entry_t* e, void* ctx) {
                 auto* vec = static_cast<std::vector<FileEntry>*>(ctx);
                 FileEntry item;
                 item.name = e->name; // std::string asignado en el heap de la app
@@ -178,10 +187,10 @@ Una vez implementado el cargador y la ABI, las apps `.cbx` podrán lanzarse desd
 
 ## 7. Plan de Implementación por Fases (Propuesta)
 
-* **Fase 1 — Contenedor y Loader mínimo:** Definir `cbdos_abi.h` base (`CSYS`, `CMEM`, `CLOG`, `CRTO`), portar el relocalizador RISC-V para PSRAM en `bsp/esp32_p4_jc4880` y crear `cbx_pack.py`. Meta: ejecutar un "Hello World" desde MicroSD.
-* **Fase 2 — Subsistema de Almacenamiento y Pantalla:** Implementar `CFST` (`storage.hpp` + hooks `stdio`), `CDIS` (`display.hpp`) y `CINP` (`input.hpp`).
-* **Fase 3 — UI Nativa y LVGL 9.5:** Implementar `CUII` + `CLVG` (exportando LVGL 9.5 y `BaseView`/`HeaderBar`) y validar compilando una app real de `apps/main/` como `.cbx` externo.
-* **Fase 4 — Conectividad y Carga desde PC (`run-ram`):** Exponer `CAUD`, `CNET`, `CBLE` y añadir el endpoint de carga directa por Serial/Wi-Fi desde la PC.
+* **Fase 1 — Contenedor y Loader mínimo:** Definir `cbdos_abi.h` base (`SYS`, `MEM`, `LOG`, `RTO`), portar el relocalizador RISC-V para PSRAM en `bsp/esp32_p4_jc4880` y crear `cbx_pack.py`. Meta: ejecutar un "Hello World" desde MicroSD.
+* **Fase 2 — Subsistema de Almacenamiento y Pantalla:** Implementar `FS` (`storage.hpp` + hooks `stdio`), `DIS` (`display.hpp`) y `INP` (`input.hpp`).
+* **Fase 3 — UI Nativa y LVGL 9.5:** Implementar `UII` + `LVG` (exportando LVGL 9.5 y `BaseView`/`HeaderBar`) y validar compilando una app real de `apps/main/` como `.cbx` externo.
+* **Fase 4 — Conectividad y Carga desde PC (`run-ram`):** Exponer `AUD`, `NET`, `BLE` y añadir el endpoint de carga directa por Serial/Wi-Fi desde la PC.
 
 ---
 
@@ -190,8 +199,8 @@ Una vez implementado el cargador y la ABI, las apps `.cbx` podrán lanzarse desd
 Para aplicaciones que solicitan acceso a periféricos sensibles (ej. un agente de IA por voz que requiere micrófono, audio y red), el cargador de CBDos implementa un modelo de permisos basado en capacidades (*capability-based*) sobre la tabla de imports:
 
 ### 8.1 Detección y Autorización
-* Antes de ejecutar `main()`, el cargador inspecciona las interfaces solicitadas (en `cbx_manifest_t` / `cb_import_t[]` o en la tabla de imports de adaptadores externos):
-  * `CAUD` (micrófono / altavoz), `CNET` (red / internet), `CBLE` (Bluetooth), `CFST` (almacenamiento), `CUSB` (USB Host / HID), `CRAD` (radio / GPIO / UART).
+* Antes de ejecutar `main()`, el cargador inspecciona las interfaces solicitadas (en `cbx_manifest_t` / `cbd_import_t[]` o en la tabla de imports de adaptadores externos):
+  * `AUD` (micrófono / altavoz), `NET` (red / internet), `BLE` (Bluetooth), `FS` (almacenamiento), `USB` (USB Host / HID), `RAD` (radio / GPIO / UART).
 * Si la aplicación no cuenta con una decisión persistida en `/sd/cbdos/permissions/<app_id>.json`, CBDos presenta un modal nativo LVGL solicitando autorización explícita:
   * **Permitir siempre** / **Solo esta vez** / **Denegar**.
 * Si el usuario deniega una interfaz `OPTIONAL`, el cargador inyecta `NULL`. Si se restringe una interfaz `REQUIRED`, se cancela el arranque o se entrega un proxy que retorna error/silencio de forma controlada.
@@ -199,7 +208,7 @@ Para aplicaciones que solicitan acceso a periféricos sensibles (ej. un agente d
 ### 8.2 Proxies de Tiempo de Ejecución e Indicadores de Privacidad
 En lugar de entregar punteros crudos al hardware, el cargador envuelve las interfaces sensibles con proxies ligeros:
 * **Indicador activo en `HeaderBar`:** Al abrir o leer del micrófono (`IAudioSource`), el proxy notifica al shell para mostrar un indicador visual persistente de micrófono activo, evitando capturas silenciosas.
-* **Path-Jailing en `CFST`:** Por defecto, el acceso a archivos puede confinarse al directorio privado de la app (`/sd/cbdos/data/<app_id>/`), requiriendo permiso explícito adicional para acceder al resto de la MicroSD.
+* **Path-Jailing en `FS`:** Por defecto, el acceso a archivos puede confinarse al directorio privado de la app (`/sd/cbdos/data/<app_id>/`), requiriendo permiso explícito adicional para acceder al resto de la MicroSD.
 * **Revocación en caliente:** Si el usuario revoca un permiso (ej. silenciar micrófono o cortar red desde QuickSettings), el proxy detiene el flujo de datos de inmediato sin provocar fallos en la app.
 * **Limpieza garantizada:** Al cerrar la app, el `ResourceTracker` libera automáticamente los streams de audio/micrófono, sockets y apaga los indicadores del `HeaderBar`.
 
@@ -221,7 +230,7 @@ Firmware Flash (CBDos) ──► Solo expone cbdos_abi.h + cargador .cbx
 
 ### Consideraciones por ecosistema
 * **WebAssembly (`WAMR` / `wasm3` en `.cbx`):** Opción recomendada cuando se requiere **aislamiento real (sandboxing)** y ejecución de código de terceros no confiable. Un módulo `.wasm` solo puede interactuar con el exterior a través de las *host-functions* autorizadas por el sistema de permisos, y el mismo bytecode `.wasm` puede ejecutarse tanto en ESP32-P4 como en ESP32-S3 (en S3 el runtime reside en Flash y el bytecode/heap en PSRAM).
-* **MicroPython (`.cbx` + capa opcional `mpos/`):** Compilado como port *embed/minimal* contra `cbdos_abi.h` (con bindings `lvgl` puenteados a `CLVG`). Las apps de MicroPythonOS escritas en Python + LVGL puro pueden ejecutarse mediante un paquete adaptador `mpos/` en Python separado en la MicroSD (`/sd/cbdos/compat/mpos/`). Los módulos C nativos precompilados para otra arquitectura (ej. Xtensa) no son compatibles sin recompilar.
+* **MicroPython (`.cbx` + capa opcional `mpos/`):** Compilado como port *embed/minimal* contra `cbdos_abi.h` (con bindings `lvgl` puenteados a `LVG`). Las apps de MicroPythonOS escritas en Python + LVGL puro pueden ejecutarse mediante un paquete adaptador `mpos/` en Python separado en la MicroSD (`/sd/cbdos/compat/mpos/`). Los módulos C nativos precompilados para otra arquitectura (ej. Xtensa) no son compatibles sin recompilar.
 * **Apps de `ESP32_P4_Launcher` (`.papp` vía `papp_runner.cbx`):** Se ofrece únicamente como capa opcional de compatibilidad traduciendo `papp_abi.h` (`PAP2`) hacia `cbdos_abi.h` (incluyendo el paso por los proxies de permisos de CBDos). **Aviso de responsabilidad:** al ser binarios nativos externos desarrollados por terceros, CBDos solo ofrece la opción de ejecutarlos; una vez el usuario acepta ejecutar una app `.papp`, corre estrictamente bajo su propio riesgo y responsabilidad.
 
 ---
