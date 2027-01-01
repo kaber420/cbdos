@@ -118,7 +118,7 @@ void AnimatedWallpaper::start() {
     if (m_running) return;
 
     if (!m_timer) {
-        m_timer = lv_timer_create(timerCallback, 50, this);
+        m_timer = lv_timer_create(timerCallback, 66, this);
     } else {
         lv_timer_resume(m_timer);
     }

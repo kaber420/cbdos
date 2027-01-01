@@ -192,7 +192,7 @@ void LVGL_Port::lvglTask(void* arg) {
             self->unlock();
         }
         if (next_ms < 5) next_ms = 5;
-        if (next_ms > 33) next_ms = 33;
+        if (next_ms > 16) next_ms = 16;
         vTaskDelay(pdMS_TO_TICKS(next_ms));
     }
     vTaskDelete(NULL);

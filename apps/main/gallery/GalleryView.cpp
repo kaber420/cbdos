@@ -5,6 +5,11 @@
 #include "themes/DefaultTheme.h"
 #include "cbdos/storage.hpp"
 #include <src/misc/cache/instance/lv_image_cache.h>
+#if __has_include(<src/image/lv_image_decoder_private.h>)
+#include <src/image/lv_image_decoder_private.h>
+#elif __has_include(<src/draw/lv_image_decoder_private.h>)
+#include <src/draw/lv_image_decoder_private.h>
+#endif
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -60,6 +65,68 @@ lv_obj_t* createToolButton(lv_obj_t* parent, const char* symbol, int32_t size,
 
     if (outLabel) *outLabel = lbl;
     return btn;
+}
+
+inline uint16_t readPixelAsRgb565(const uint8_t* rowPtr, int32_t x, lv_color_format_t fmt) {
+    if (fmt == LV_COLOR_FORMAT_RGB565) {
+        return reinterpret_cast<const uint16_t*>(rowPtr)[x];
+    }
+    if (fmt == LV_COLOR_FORMAT_RGB888) {
+        const uint8_t* p = rowPtr + x * 3;
+        return static_cast<uint16_t>(((p[2] >> 3) << 11) | ((p[1] >> 2) << 5) | (p[0] >> 3));
+    }
+    if (fmt == LV_COLOR_FORMAT_ARGB8888 || fmt == LV_COLOR_FORMAT_XRGB8888) {
+        const uint8_t* p = rowPtr + x * 4;
+        return static_cast<uint16_t>(((p[2] >> 3) << 11) | ((p[1] >> 2) << 5) | (p[0] >> 3));
+    }
+    return 0;
+}
+
+void copyScaledBandToFitted(const lv_draw_buf_t* decoded,
+                            const lv_area_t& decodedArea,
+                            lv_draw_buf_t* dst,
+                            uint32_t srcW,
+                            uint32_t srcH,
+                            uint32_t dstW,
+                            uint32_t dstH) {
+    if (!decoded || !decoded->data || !dst || !dst->data) return;
+    if (srcW == 0 || srcH == 0 || dstW == 0 || dstH == 0) return;
+
+    const lv_color_format_t fmt = static_cast<lv_color_format_t>(decoded->header.cf);
+    if (fmt != LV_COLOR_FORMAT_RGB565 &&
+        fmt != LV_COLOR_FORMAT_RGB888 &&
+        fmt != LV_COLOR_FORMAT_ARGB8888 &&
+        fmt != LV_COLOR_FORMAT_XRGB8888) {
+        return;
+    }
+
+    const int32_t decW = decodedArea.x2 - decodedArea.x1 + 1;
+    const int32_t decH = decodedArea.y2 - decodedArea.y1 + 1;
+    if (decW <= 0 || decH <= 0) return;
+
+    const uint32_t srcStride = decoded->header.stride;
+    const uint32_t dstStride = dst->header.stride;
+
+    for (uint32_t dy = 0; dy < dstH; ++dy) {
+        int32_t sy = static_cast<int32_t>((static_cast<uint64_t>(dy) * srcH) / dstH);
+        if (sy < decodedArea.y1 || sy > decodedArea.y2) continue;
+
+        int32_t localY = sy - decodedArea.y1;
+        if (localY < 0 || localY >= static_cast<int32_t>(decoded->header.h)) continue;
+
+        const uint8_t* srcRow = decoded->data + static_cast<size_t>(localY) * srcStride;
+        uint16_t* dstRow = reinterpret_cast<uint16_t*>(dst->data + static_cast<size_t>(dy) * dstStride);
+
+        for (uint32_t dx = 0; dx < dstW; ++dx) {
+            int32_t sx = static_cast<int32_t>((static_cast<uint64_t>(dx) * srcW) / dstW);
+            if (sx < decodedArea.x1 || sx > decodedArea.x2) continue;
+
+            int32_t localX = sx - decodedArea.x1;
+            if (localX < 0 || localX >= static_cast<int32_t>(decoded->header.w)) continue;
+
+            dstRow[dx] = readPixelAsRgb565(srcRow, localX, fmt);
+        }
+    }
 }
 
 } // namespace
@@ -281,10 +348,85 @@ void GalleryView::destroyGifWidget() {
     m_gifObj = nullptr;
 }
 
+void GalleryView::destroyFittedBuf() {
+    if (m_imgObj && lv_obj_is_valid(m_imgObj) && m_fittedBuf) {
+        lv_image_set_src(m_imgObj, nullptr);
+    }
+    if (m_fittedBuf) {
+        lv_draw_buf_destroy(m_fittedBuf);
+        m_fittedBuf = nullptr;
+    }
+    m_fittedPath.clear();
+    m_fittedW = 0;
+    m_fittedH = 0;
+}
+
+bool GalleryView::tryPrepareFittedBuffer(const std::string& path, uint32_t targetW, uint32_t targetH) {
+    if (path.empty() || targetW == 0 || targetH == 0) return false;
+
+    if (m_fittedBuf && m_fittedPath == path && m_fittedW == targetW && m_fittedH == targetH) {
+        return true;
+    }
+
+    destroyFittedBuf();
+
+    lv_image_decoder_dsc_t dsc{};
+    if (lv_image_decoder_open(&dsc, path.c_str(), nullptr) != LV_RESULT_OK) {
+        return false;
+    }
+
+    const int32_t srcW = dsc.header.w;
+    const int32_t srcH = dsc.header.h;
+    if (srcW <= 0 || srcH <= 0) {
+        lv_image_decoder_close(&dsc);
+        return false;
+    }
+
+    lv_draw_buf_t* fitted = lv_draw_buf_create(targetW, targetH, LV_COLOR_FORMAT_RGB565, 0);
+    if (!fitted) {
+        lv_image_decoder_close(&dsc);
+        return false;
+    }
+    lv_draw_buf_clear(fitted, nullptr);
+
+    if (dsc.decoded && dsc.decoded->data) {
+        lv_area_t fullDecoded{0, 0, srcW - 1, srcH - 1};
+        copyScaledBandToFitted(dsc.decoded, fullDecoded, fitted,
+                               static_cast<uint32_t>(srcW), static_cast<uint32_t>(srcH),
+                               targetW, targetH);
+    } else {
+        lv_area_t fullArea{0, 0, srcW - 1, srcH - 1};
+        lv_area_t decodedArea{LV_COORD_MIN, LV_COORD_MIN, LV_COORD_MIN, LV_COORD_MIN};
+        int maxIters = srcH + 64;
+        while (maxIters-- > 0) {
+            lv_result_t res = lv_image_decoder_get_area(&dsc, &fullArea, &decodedArea);
+            if (res != LV_RESULT_OK || !dsc.decoded || !dsc.decoded->data) {
+                break;
+            }
+            if (decodedArea.y2 < decodedArea.y1 || decodedArea.x2 < decodedArea.x1) {
+                break;
+            }
+            copyScaledBandToFitted(dsc.decoded, decodedArea, fitted,
+                                   static_cast<uint32_t>(srcW), static_cast<uint32_t>(srcH),
+                                   targetW, targetH);
+        }
+    }
+
+    lv_image_decoder_close(&dsc);
+    lv_draw_buf_flush_cache(fitted, nullptr);
+
+    m_fittedBuf = fitted;
+    m_fittedPath = path;
+    m_fittedW = targetW;
+    m_fittedH = targetH;
+    return true;
+}
+
 void GalleryView::renderCurrentItem() {
     if (!m_viewport || !lv_obj_is_valid(m_viewport)) return;
 
     destroyGifWidget();
+    destroyFittedBuf();
     if (m_imgObj) lv_obj_add_flag(m_imgObj, LV_OBJ_FLAG_HIDDEN);
     if (m_errorLbl) lv_obj_add_flag(m_errorLbl, LV_OBJ_FLAG_HIDDEN);
 
@@ -386,6 +528,21 @@ void GalleryView::applyTransform() {
         lv_obj_set_scrollbar_mode(m_viewport, LV_SCROLLBAR_MODE_AUTO);
     }
 
+    const std::string& srcPath = m_items[m_currentIndex].path;
+    if (m_zoomMode == ZoomMode::Fit && m_rotationDeg == 0 && scale < 256u && m_imgWidth > 0 && m_imgHeight > 0) {
+        uint32_t targetW = std::max<uint32_t>(1u, (m_imgWidth * scale) / 256u);
+        uint32_t targetH = std::max<uint32_t>(1u, (m_imgHeight * scale) / 256u);
+        if (targetW <= static_cast<uint32_t>(vpW) && targetH <= static_cast<uint32_t>(vpH) &&
+            tryPrepareFittedBuffer(srcPath, targetW, targetH)) {
+            lv_image_set_src(m_imgObj, m_fittedBuf);
+            lv_image_set_rotation(m_imgObj, 0);
+            lv_image_set_scale(m_imgObj, 256u);
+            lv_obj_center(m_imgObj);
+            return;
+        }
+    }
+
+    lv_image_set_src(m_imgObj, srcPath.c_str());
     lv_image_set_rotation(m_imgObj, m_rotationDeg * 10);
     lv_image_set_scale(m_imgObj, scale);
     lv_obj_center(m_imgObj);
@@ -723,6 +880,7 @@ void GalleryView::onDestroy() {
     stopSlideshow();
     closeModal();
     destroyGifWidget();
+    destroyFittedBuf();
 
     if (!m_hudVisible) {
         m_hudVisible = true;

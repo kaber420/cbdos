@@ -38,6 +38,8 @@ private:
     void buildToolbar();
     void renderCurrentItem();
     void applyTransform();
+    void destroyFittedBuf();
+    bool tryPrepareFittedBuffer(const std::string& path, uint32_t targetW, uint32_t targetH);
     void updateHeaderAndToolbarState();
     void destroyGifWidget();
     void setHudVisible(bool visible);
@@ -85,6 +87,10 @@ private:
     lv_obj_t* m_imgObj = nullptr;
     lv_obj_t* m_gifObj = nullptr;
     lv_obj_t* m_errorLbl = nullptr;
+    lv_draw_buf_t* m_fittedBuf = nullptr;
+    std::string m_fittedPath;
+    uint32_t m_fittedW = 0;
+    uint32_t m_fittedH = 0;
 
     // Barra flotante de acciones
     lv_obj_t* m_toolbar = nullptr;
