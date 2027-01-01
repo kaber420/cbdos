@@ -4,6 +4,8 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include <freertos/task.h>
+#include <esp_lcd_panel_ops.h>
+#include <esp_lcd_mipi_dsi.h>
 #include <lvgl.h>
 #include "cbdos/display.hpp"
 #include "cbdos_device_tree.h"
@@ -41,6 +43,7 @@ private:
 
     static void lvglTask(void* arg);
     static void flushCallback(lv_display_t* disp, const lv_area_t* area, uint8_t* px_map);
+    static bool onFrameBufComplete(esp_lcd_panel_handle_t panel, esp_lcd_dpi_panel_event_data_t* edata, void* user_ctx);
     static void touchReadCallback(lv_indev_t* indev, lv_indev_data_t* data);
     static void keyboardReadCallback(lv_indev_t* indev, lv_indev_data_t* data);
 
@@ -49,10 +52,12 @@ private:
     lv_indev_t* kbIndev = nullptr;
     lv_group_t* defaultGroup = nullptr;
     SemaphoreHandle_t lvglMux = nullptr;
+    SemaphoreHandle_t vsyncSem = nullptr;
     TaskHandle_t taskHandle = nullptr;
 
     void* lvRenderBuf = nullptr;
     int activeDpiFb = 0;
+    bool usingDirectDpiFbs = false;
 
     cbdos::display::Orientation currentOrientation =
         (cbdos::board::display::WIDTH > cbdos::board::display::HEIGHT)

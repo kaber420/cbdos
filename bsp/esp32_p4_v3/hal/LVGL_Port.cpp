@@ -6,6 +6,7 @@
 #include "cbdos/lua_bridge.hpp"
 #include "misc/cache/instance/lv_image_cache.h"
 #include <esp_log.h>
+#include <esp_attr.h>
 #include <esp_heap_caps.h>
 #include <esp_cache.h>
 #include <esp_timer.h>
@@ -22,6 +23,10 @@ LVGL_Port::~LVGL_Port() {
     if (lvglMux) {
         vSemaphoreDelete(lvglMux);
         lvglMux = nullptr;
+    }
+    if (vsyncSem) {
+        vSemaphoreDelete(vsyncSem);
+        vsyncSem = nullptr;
     }
     if (lvRenderBuf) {
         free(lvRenderBuf);
@@ -67,7 +72,19 @@ void LVGL_Port::setOrientation(cbdos::display::Orientation orientation) {
     }
 }
 
+IRAM_ATTR bool LVGL_Port::onFrameBufComplete(esp_lcd_panel_handle_t panel, esp_lcd_dpi_panel_event_data_t* edata, void* user_ctx) {
+    (void)panel;
+    (void)edata;
+    LVGL_Port* self = static_cast<LVGL_Port*>(user_ctx);
+    BaseType_t woken = pdFALSE;
+    if (self && self->vsyncSem) {
+        xSemaphoreGiveFromISR(self->vsyncSem, &woken);
+    }
+    return woken == pdTRUE;
+}
+
 void LVGL_Port::flushCallback(lv_display_t* disp, const lv_area_t* area, uint8_t* px_map) {
+    (void)area;
     if (!LuaBridge::isUIPaused()) {
         esp_lcd_panel_handle_t panel_handle = DisplayHAL::getInstance().getPanelHandle();
         if (panel_handle) {
@@ -76,14 +93,22 @@ void LVGL_Port::flushCallback(lv_display_t* disp, const lv_area_t* area, uint8_t
             size_t fb_bytes = (size_t)w * h * sizeof(uint16_t);
 
             LVGL_Port& self = LVGL_Port::getInstance();
-            self.activeDpiFb = (self.activeDpiFb == 0) ? 1 : 0;
-            uint8_t* target_fb = (uint8_t*)DisplayHAL::getInstance().getFrameBuffer(self.activeDpiFb);
+            lv_display_rotation_t rot = lv_display_get_rotation(disp);
 
-            if (!target_fb) {
-                target_fb = px_map;
+            if (self.vsyncSem) {
+                xSemaphoreTake(self.vsyncSem, 0);
+            }
+
+            if (self.usingDirectDpiFbs && rot == LV_DISPLAY_ROTATION_0) {
+                // px_map ya es fb0 o fb1: esp_lcd_panel_draw_bitmap hace cache msync y conmuta sin memcpy
+                esp_lcd_panel_draw_bitmap(panel_handle, 0, 0, w, h, px_map);
             } else {
-                lv_display_rotation_t rot = lv_display_get_rotation(disp);
-                if (rot == LV_DISPLAY_ROTATION_0) {
+                self.activeDpiFb = (self.activeDpiFb == 0) ? 1 : 0;
+                uint8_t* target_fb = (uint8_t*)DisplayHAL::getInstance().getFrameBuffer(self.activeDpiFb);
+
+                if (!target_fb) {
+                    target_fb = px_map;
+                } else if (rot == LV_DISPLAY_ROTATION_0) {
                     memcpy(target_fb, px_map, fb_bytes);
                 } else {
                     int32_t src_w = (rot == LV_DISPLAY_ROTATION_90 || rot == LV_DISPLAY_ROTATION_270) ? h : w;
@@ -93,13 +118,15 @@ void LVGL_Port::flushCallback(lv_display_t* disp, const lv_area_t* area, uint8_t
                                    (uint32_t)w * sizeof(uint16_t),
                                    rot, LV_COLOR_FORMAT_RGB565);
                 }
+
+                esp_cache_msync(target_fb, fb_bytes, ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
+                esp_lcd_panel_draw_bitmap(panel_handle, 0, 0, w, h, target_fb);
             }
 
-            // Asegurar coherencia de memoria caché antes de que el motor DPI transmita
-            esp_cache_msync(target_fb, fb_bytes, ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
-
-            // Notificar al controlador DPI para intercambiar y escanear este fotograma
-            esp_lcd_panel_draw_bitmap(panel_handle, 0, 0, w, h, target_fb);
+            // Esperar a que el controlador DPI complete el intercambio en VSYNC antes de liberar el buffer
+            if (self.vsyncSem) {
+                xSemaphoreTake(self.vsyncSem, pdMS_TO_TICKS(50));
+            }
         }
     }
     lv_display_flush_ready(disp);
@@ -152,12 +179,15 @@ void LVGL_Port::lvglTask(void* arg) {
             vTaskDelay(pdMS_TO_TICKS(50));
             continue;
         }
+        uint32_t next_ms = 10;
         if (self->lock(10)) {
-            lv_timer_handler();
+            next_ms = lv_timer_handler();
             cbdos::ui::update();
             self->unlock();
         }
-        vTaskDelay(pdMS_TO_TICKS(2));
+        if (next_ms < 5) next_ms = 5;
+        if (next_ms > 33) next_ms = 33;
+        vTaskDelay(pdMS_TO_TICKS(next_ms));
     }
     vTaskDelete(NULL);
 }
@@ -182,20 +212,21 @@ esp_err_t LVGL_Port::init(int h_res, int v_res) {
     ESP_LOGI(TAG, "Caché de imágenes LVGL 9 configurado a 2 MB (activado: %s)",
              lv_image_cache_is_enabled() ? "SÍ" : "NO");
 
-    // 3. Asignar búfer de renderizado dedicado de LVGL (completamente desacoplado del DMA de hardware)
+    // 3. Configurar doble buffer directo sobre los framebuffers DPI (sin memcpy de 1.2 MB)
     size_t buffer_size_bytes = width * height * sizeof(lv_color16_t);
-    lvRenderBuf = heap_caps_aligned_alloc(64, buffer_size_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!lvRenderBuf) {
-        ESP_LOGE(TAG, "Error: No hay suficiente PSRAM para lvRenderBuf");
-        return ESP_ERR_NO_MEM;
+    void* fb0 = DisplayHAL::getInstance().getFrameBuffer(0);
+    void* fb1 = DisplayHAL::getInstance().getFrameBuffer(1);
+
+    vsyncSem = xSemaphoreCreateBinary();
+    esp_lcd_panel_handle_t panel_handle = DisplayHAL::getInstance().getPanelHandle();
+    if (panel_handle && vsyncSem) {
+        esp_lcd_dpi_panel_event_callbacks_t cbs = {};
+        cbs.on_frame_buf_complete = onFrameBufComplete;
+        if (esp_lcd_dpi_panel_register_event_callbacks(panel_handle, &cbs, this) == ESP_OK) {
+            ESP_LOGI(TAG, "Callback VSYNC (on_frame_buf_complete) registrado en panel DPI");
+        }
     }
-    memset(lvRenderBuf, 0, buffer_size_bytes);
-    activeDpiFb = 0;
 
-    ESP_LOGI(TAG, "Búfer de renderizado LVGL dedicado asignado en PSRAM: %p (%u KB)",
-             lvRenderBuf, (unsigned)(buffer_size_bytes / 1024));
-
-    // 4. Crear Display en LVGL 9 con renderizado FULL en buffer independiente
     display = lv_display_create(width, height);
     if (!display) {
         ESP_LOGE(TAG, "Error creando display LVGL 9");
@@ -203,7 +234,26 @@ esp_err_t LVGL_Port::init(int h_res, int v_res) {
     }
 
     lv_display_set_color_format(display, LV_COLOR_FORMAT_RGB565);
-    lv_display_set_buffers(display, lvRenderBuf, NULL, buffer_size_bytes, LV_DISPLAY_RENDER_MODE_FULL);
+
+    if (fb0 && fb1) {
+        usingDirectDpiFbs = true;
+        lv_display_set_buffers(display, fb0, fb1, buffer_size_bytes, LV_DISPLAY_RENDER_MODE_FULL);
+        ESP_LOGI(TAG, "LVGL 9 usando doble buffer DPI directo: fb0=%p, fb1=%p (%u KB c/u)",
+                 fb0, fb1, (unsigned)(buffer_size_bytes / 1024));
+    } else {
+        usingDirectDpiFbs = false;
+        lvRenderBuf = heap_caps_aligned_alloc(64, buffer_size_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (!lvRenderBuf) {
+            ESP_LOGE(TAG, "Error: No hay suficiente PSRAM para lvRenderBuf");
+            return ESP_ERR_NO_MEM;
+        }
+        memset(lvRenderBuf, 0, buffer_size_bytes);
+        activeDpiFb = 0;
+        lv_display_set_buffers(display, lvRenderBuf, NULL, buffer_size_bytes, LV_DISPLAY_RENDER_MODE_FULL);
+        ESP_LOGI(TAG, "Búfer de renderizado LVGL fallback en PSRAM: %p (%u KB)",
+                 lvRenderBuf, (unsigned)(buffer_size_bytes / 1024));
+    }
+
     lv_display_set_flush_cb(display, flushCallback);
 
     // 5. Crear e Inicializar Dispositivo de Entrada Táctil

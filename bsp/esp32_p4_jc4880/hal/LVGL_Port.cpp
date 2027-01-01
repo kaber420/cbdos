@@ -206,12 +206,15 @@ void LVGL_Port::lvglTask(void* arg) {
             vTaskDelay(pdMS_TO_TICKS(50));
             continue;
         }
+        uint32_t next_ms = 10;
         if (self->lock(10)) {
-            lv_timer_handler();
+            next_ms = lv_timer_handler();
             cbdos::ui::update();
             self->unlock();
         }
-        vTaskDelay(pdMS_TO_TICKS(2));
+        if (next_ms < 5) next_ms = 5;
+        if (next_ms > 33) next_ms = 33;
+        vTaskDelay(pdMS_TO_TICKS(next_ms));
     }
     vTaskDelete(NULL);
 }

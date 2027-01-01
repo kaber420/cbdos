@@ -317,10 +317,7 @@ void loop() {
 
     uint32_t time_till_next = lv_timer_handler();
     cbdos::ui::update();
-    if (time_till_next > 10) time_till_next = 10;
-    if (time_till_next > 0) {
-        cbdos::system::sleepMs(time_till_next);
-    } else {
-        cbdos::system::sleepMs(1);
-    }
+    if (time_till_next > 33) time_till_next = 33;
+    if (time_till_next < 5) time_till_next = 5;
+    cbdos::system::sleepMs(time_till_next);
 }
