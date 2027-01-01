@@ -191,5 +191,14 @@ namespace camera {
     constexpr int PIN_XCLK = -1;
 }
 
+// 12. Reloj RTC (I2C)
+namespace rtc {
+    constexpr bool SUPPORTED = false;
+    constexpr const char* DRIVER = "none";
+    constexpr int I2C_PORT = -1;
+    constexpr uint8_t I2C_ADDR = 0x00;
+    constexpr uint32_t I2C_FREQ = 0;
+}
+
 } // namespace board
 } // namespace cbdos
