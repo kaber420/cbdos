@@ -208,19 +208,25 @@ bool UIManager::init(lv_obj_t* rootScreen) {
 void UIManager::update() {
     if (!m_initialized) return;
 
-    cbdos::system::PowerManager::getInstance().update();
-
-    int8_t pendingLayout = m_pendingHeaderLayoutPolicy.exchange(-1);
-    if (pendingLayout >= 0 && pendingLayout <= 3) {
-        setHeaderLayoutPolicy(static_cast<HeaderLayoutPolicy>(pendingLayout));
-    }
-
     if (LuaBridge::checkAndClearNeedsRefresh()) {
         lv_obj_t* scr = lv_screen_active();
         if (scr && lv_obj_is_valid(scr)) {
             lv_obj_invalidate(scr);
             lv_refr_now(NULL);
         }
+    }
+
+    static uint32_t s_lastPeriodicTick = 0;
+    if (lv_tick_elaps(s_lastPeriodicTick) < 50) {
+        return;
+    }
+    s_lastPeriodicTick = lv_tick_get();
+
+    cbdos::system::PowerManager::getInstance().update();
+
+    int8_t pendingLayout = m_pendingHeaderLayoutPolicy.exchange(-1);
+    if (pendingLayout >= 0 && pendingLayout <= 3) {
+        setHeaderLayoutPolicy(static_cast<HeaderLayoutPolicy>(pendingLayout));
     }
 
     // Actualizar barra de estado

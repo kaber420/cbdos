@@ -5,6 +5,8 @@
 #include <freertos/semphr.h>
 #include <freertos/task.h>
 #include <driver/ppa.h>
+#include <esp_attr.h>
+#include <esp_lcd_mipi_dsi.h>
 #include <lvgl.h>
 #include "cbdos/display.hpp"
 
@@ -48,6 +50,9 @@ private:
     LVGL_Port& operator=(const LVGL_Port&) = delete;
 
     static void lvglTask(void* arg);
+    static bool IRAM_ATTR onFrameBufComplete(esp_lcd_panel_handle_t panel,
+                                             esp_lcd_dpi_panel_event_data_t* edata,
+                                             void* user_ctx);
     static void flushCallback(lv_display_t* disp, const lv_area_t* area, uint8_t* px_map);
     static void touchReadCallback(lv_indev_t* indev, lv_indev_data_t* data);
     static void keyboardReadCallback(lv_indev_t* indev, lv_indev_data_t* data);
@@ -57,6 +62,7 @@ private:
     lv_indev_t* kbIndev = nullptr;
     lv_group_t* defaultGroup = nullptr;
     SemaphoreHandle_t lvglMux = nullptr;
+    SemaphoreHandle_t vsyncSem = nullptr;
     TaskHandle_t taskHandle = nullptr;
 
     void* lvRenderBuf = nullptr;

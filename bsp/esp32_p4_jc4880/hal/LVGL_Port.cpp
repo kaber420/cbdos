@@ -27,6 +27,10 @@ LVGL_Port::~LVGL_Port() {
         vSemaphoreDelete(lvglMux);
         lvglMux = nullptr;
     }
+    if (vsyncSem) {
+        vSemaphoreDelete(vsyncSem);
+        vsyncSem = nullptr;
+    }
     if (lvRenderBuf) {
         free(lvRenderBuf);
         lvRenderBuf = nullptr;
@@ -54,6 +58,19 @@ void LVGL_Port::setOrientation(cbdos::display::Orientation orientation) {
     if (scr && lv_obj_is_valid(scr)) {
         lv_obj_invalidate(scr);
     }
+}
+
+bool IRAM_ATTR LVGL_Port::onFrameBufComplete(esp_lcd_panel_handle_t panel,
+                                             esp_lcd_dpi_panel_event_data_t* edata,
+                                             void* user_ctx) {
+    (void)panel;
+    (void)edata;
+    LVGL_Port* self = static_cast<LVGL_Port*>(user_ctx);
+    BaseType_t need_yield = pdFALSE;
+    if (self && self->vsyncSem) {
+        xSemaphoreGiveFromISR(self->vsyncSem, &need_yield);
+    }
+    return (need_yield == pdTRUE);
 }
 
 void LVGL_Port::flushCallback(lv_display_t* disp, const lv_area_t* area, uint8_t* px_map) {
@@ -140,8 +157,16 @@ void LVGL_Port::flushCallback(lv_display_t* disp, const lv_area_t* area, uint8_t
             // Asegurar coherencia de memoria caché antes de que el motor DPI transmita
             esp_cache_msync(target_fb, fb_bytes, ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
 
+            if (self.vsyncSem && lv_display_flush_is_last(disp)) {
+                xSemaphoreTake(self.vsyncSem, 0);
+            }
+
             // Notificar al controlador DPI para intercambiar y escanear este fotograma
             esp_lcd_panel_draw_bitmap(panel_handle, 0, 0, w, h, target_fb);
+
+            if (self.vsyncSem && lv_display_flush_is_last(disp)) {
+                xSemaphoreTake(self.vsyncSem, pdMS_TO_TICKS(50));
+            }
         }
     }
     lv_display_flush_ready(disp);
@@ -235,8 +260,8 @@ esp_err_t LVGL_Port::init(int h_res, int v_res) {
     // 2. Inicializar el Core de LVGL 9, Caché de Imágenes en PSRAM y Tick Timer
     lv_init();
     lv_tick_set_cb(lvgl_tick_cb);
-    lv_image_cache_resize(2 * 1024 * 1024, true);
-    ESP_LOGI(TAG, "Caché de imágenes LVGL 9 configurado a 2 MB (activado: %s)",
+    lv_image_cache_resize(8 * 1024 * 1024, true);
+    ESP_LOGI(TAG, "Caché de imágenes LVGL 9 configurado a 8 MB (activado: %s)",
              lv_image_cache_is_enabled() ? "SÍ" : "NO");
 
     // 3. Asignar búfer de renderizado dedicado de LVGL (completamente desacoplado del DMA de hardware)
@@ -265,6 +290,19 @@ esp_err_t LVGL_Port::init(int h_res, int v_res) {
     }
 
     // 4. Crear Display en LVGL 9 con renderizado FULL en buffer independiente
+    vsyncSem = xSemaphoreCreateBinary();
+    esp_lcd_panel_handle_t panel_handle = DisplayHAL::getInstance().getPanelHandle();
+    if (panel_handle && vsyncSem) {
+        esp_lcd_dpi_panel_event_callbacks_t cbs = {};
+        cbs.on_frame_buf_complete = onFrameBufComplete;
+        esp_err_t cb_err = esp_lcd_dpi_panel_register_event_callbacks(panel_handle, &cbs, this);
+        if (cb_err != ESP_OK) {
+            ESP_LOGW(TAG, "No se pudo registrar callback VSYNC DPI: %s", esp_err_to_name(cb_err));
+            vSemaphoreDelete(vsyncSem);
+            vsyncSem = nullptr;
+        }
+    }
+
     display = lv_display_create(width, height);
     if (!display) {
         ESP_LOGE(TAG, "Error creando display LVGL 9");
