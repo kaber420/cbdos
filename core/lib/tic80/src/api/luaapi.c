@@ -1941,6 +1941,13 @@ static int lua_loadfile(lua_State* lua)
     return 0;
 }
 
+static int lua_table_getn(lua_State* lua)
+{
+    luaL_checktype(lua, 1, LUA_TTABLE);
+    lua_pushinteger(lua, luaL_len(lua, 1));
+    return 1;
+}
+
 void luaapi_open(lua_State* lua)
 {
     // Sandbox estricto para TIC-80 Lite: sin package, io, os ni debug.
@@ -1959,6 +1966,21 @@ void luaapi_open(lua_State* lua)
         luaL_requiref(lua, lib->name, lib->func, 1);
         lua_pop(lua, 1);
     }
+
+    // Alias de compatibilidad Lua 5.1/5.2/5.3 habituales en cartuchos TIC-80
+    lua_getglobal(lua, "table");
+    if(lua_istable(lua, -1))
+    {
+        lua_getfield(lua, -1, "unpack");
+        lua_setglobal(lua, "unpack");
+
+        lua_pushcfunction(lua, lua_table_getn);
+        lua_setfield(lua, -2, "getn");
+    }
+    lua_pop(lua, 1);
+
+    lua_getglobal(lua, "load");
+    lua_setglobal(lua, "loadstring");
 
     // Asegurar que dofile y loadfile queden bloqueados
     lua_pushnil(lua);
