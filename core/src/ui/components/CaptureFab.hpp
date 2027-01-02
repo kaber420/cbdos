@@ -10,11 +10,14 @@ class CaptureFab {
 public:
     static void setVisible(bool visible);
     static void restore(); // Aplica la preferencia persistida (arranque)
+    static void syncState();
 
 private:
     static void eventCb(lv_event_t* e);
     static lv_obj_t* s_btn;
+    static lv_obj_t* s_lbl;
     static bool s_moved;
+    static bool s_longPressed;
 };
 
 } // namespace ui

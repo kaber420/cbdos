@@ -32,6 +32,7 @@ bool startRecording(uint8_t fps = 6, uint8_t quality = 70);
 bool stopRecording();
 bool isRecording();
 std::string currentRecordingPath();
+bool consumeStateDirty();
 
 // Captura un frame actual como JPEG (para webcam/streaming). Thread-safe con el hilo LVGL.
 bool captureJpegFrame(std::vector<uint8_t>& out, uint8_t quality = 70, uint16_t* outW = nullptr, uint16_t* outH = nullptr);

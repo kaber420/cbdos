@@ -6,6 +6,7 @@
 #include "cbdos/notifications.hpp"
 #include "cbdos/permissions.hpp"
 #include "cbdos/camera.hpp"
+#include "cbdos/screen_capture.hpp"
 #include "AppRegistry.hpp"
 #include "ShellLayoutManager.hpp"
 #include "desktop/AppDrawerView.hpp"
@@ -252,6 +253,16 @@ void UIManager::update() {
     if (cbdos::permissions::PermissionManager::getInstance().consumePrivacyDirty()) {
         m_headerBar.updatePrivacyIndicators();
         updatePrivacyPill();
+    }
+
+    // Drenado reactivo de grabacion de pantalla
+    if (cbdos::capture::consumeStateDirty()) {
+        m_headerBar.updateRecordingIndicator();
+        updatePrivacyPill();
+        CaptureFab::syncState();
+        if (QuickSettingsPanel::isOpen()) {
+            QuickSettingsPanel::refreshCaptureState();
+        }
     }
 
     // Coordinador de modales de sistema en lv_layer_top()
@@ -651,7 +662,8 @@ void UIManager::updatePrivacyPill() {
     auto& pm = cbdos::permissions::PermissionManager::getInstance();
     const bool camInUse = pm.isCapabilityInUse(cbdos::permissions::Capability::Camera);
     const bool micInUse = pm.isCapabilityInUse(cbdos::permissions::Capability::Microphone);
-    const bool shouldShow = (m_currentViewMode == ViewMode::Immersive) && (camInUse || micInUse);
+    const bool recActive = cbdos::capture::isRecording();
+    const bool shouldShow = (m_currentViewMode == ViewMode::Immersive) && (camInUse || micInUse || recActive);
 
     if (!shouldShow) {
         if (m_privacyPill && lv_obj_is_valid(m_privacyPill)) {
@@ -686,8 +698,12 @@ void UIManager::updatePrivacyPill() {
             auto& perm = cbdos::permissions::PermissionManager::getInstance();
             const bool cam = perm.isCapabilityInUse(cbdos::permissions::Capability::Camera);
             const bool mic = perm.isCapabilityInUse(cbdos::permissions::Capability::Microphone);
+            const bool rec = cbdos::capture::isRecording();
             if (cam) perm.revokeActive(cbdos::permissions::Capability::Camera);
             if (mic) perm.revokeActive(cbdos::permissions::Capability::Microphone);
+            if (rec) cbdos::capture::stopRecording();
+
+            if (!cam && !mic) return;
 
             const bool isEn = (cbdos::lang::getLanguage() == cbdos::lang::Lang::EN);
             cbdos::notifications::NotificationItem item;
@@ -709,17 +725,26 @@ void UIManager::updatePrivacyPill() {
         }, LV_EVENT_CLICKED, nullptr);
     }
 
-    lv_obj_set_style_bg_color(m_privacyPill, lv_color_hex(camInUse ? 0xDC2626 : 0xEA580C), 0);
-    const bool isEn = (cbdos::lang::getLanguage() == cbdos::lang::Lang::EN);
-    std::string appName = camInUse
-        ? pm.getActiveAppName(cbdos::permissions::Capability::Camera)
-        : pm.getActiveAppName(cbdos::permissions::Capability::Microphone);
-    if (appName.empty()) appName = "App";
-    const char* resLabel = (camInUse && micInUse) ? "CAM/MIC" : (camInUse ? "CAM" : "MIC");
-    char pillBuf[64];
-    snprintf(pillBuf, sizeof(pillBuf), "%s %s %s", appName.c_str(), isEn ? "using" : "usando", resLabel);
-    if (m_privacyPillLabel && lv_obj_is_valid(m_privacyPillLabel)) {
-        lv_label_set_text(m_privacyPillLabel, pillBuf);
+    lv_obj_set_style_bg_color(m_privacyPill, lv_color_hex((camInUse || recActive) ? 0xDC2626 : 0xEA580C), 0);
+    if (recActive && !camInUse && !micInUse) {
+        if (m_privacyPillLabel && lv_obj_is_valid(m_privacyPillLabel)) {
+            lv_label_set_text(m_privacyPillLabel, "REC · STOP");
+        }
+    } else {
+        const bool isEn = (cbdos::lang::getLanguage() == cbdos::lang::Lang::EN);
+        std::string appName = camInUse
+            ? pm.getActiveAppName(cbdos::permissions::Capability::Camera)
+            : pm.getActiveAppName(cbdos::permissions::Capability::Microphone);
+        if (appName.empty()) appName = "App";
+        const char* resLabel = (camInUse && micInUse)
+            ? (recActive ? "CAM/MIC/REC" : "CAM/MIC")
+            : (camInUse ? (recActive ? "CAM/REC" : "CAM")
+                        : (recActive ? "MIC/REC" : "MIC"));
+        char pillBuf[64];
+        snprintf(pillBuf, sizeof(pillBuf), "%s %s %s", appName.c_str(), isEn ? "using" : "usando", resLabel);
+        if (m_privacyPillLabel && lv_obj_is_valid(m_privacyPillLabel)) {
+            lv_label_set_text(m_privacyPillLabel, pillBuf);
+        }
     }
     lv_obj_remove_flag(m_privacyPill, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_to_index(m_privacyPill, -1);

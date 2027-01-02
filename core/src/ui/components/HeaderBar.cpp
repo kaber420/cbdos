@@ -9,6 +9,7 @@
 #include "cbdos/notifications.hpp"
 #include "cbdos/permissions.hpp"
 #include "cbdos/language.hpp"
+#include "cbdos/screen_capture.hpp"
 #include "cbdos/time.hpp"
 #include "cbdos/input.hpp"
 #include "cbdos/ble.hpp"
@@ -43,6 +44,7 @@ HeaderBar::HeaderBar()
       m_labelBell(nullptr),
       m_badgeCam(nullptr),
       m_badgeMic(nullptr),
+      m_badgeRec(nullptr),
       m_labelBluetooth(nullptr),
       m_labelKeyboard(nullptr),
       m_btnRightAction(nullptr),
@@ -322,6 +324,27 @@ bool HeaderBar::init(lv_obj_t* parent) {
     m_badgeCam = createPrivacyBadge("CAM", 0xDC2626, cbdos::permissions::Capability::Camera);
     m_badgeMic = createPrivacyBadge("MIC", 0xEA580C, cbdos::permissions::Capability::Microphone);
 
+    m_badgeRec = lv_obj_create(m_rightBox);
+    lv_obj_remove_flag(m_badgeRec, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(m_badgeRec, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(m_badgeRec, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_color(m_badgeRec, lv_color_hex(0xDC2626), 0);
+    lv_obj_set_style_bg_opa(m_badgeRec, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(m_badgeRec, 0, 0);
+    lv_obj_set_style_radius(m_badgeRec, 6, 0);
+    lv_obj_set_style_pad_hor(m_badgeRec, 6, 0);
+    lv_obj_set_style_pad_ver(m_badgeRec, 2, 0);
+    lv_obj_set_style_margin_right(m_badgeRec, 6, 0);
+    lv_obj_add_event_cb(m_badgeRec, recordingBadgeEventHandler, LV_EVENT_CLICKED, this);
+
+    lv_obj_t* lblRec = lv_label_create(m_badgeRec);
+    lv_label_set_text(lblRec, "REC");
+    lv_obj_set_style_text_color(lblRec, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_set_style_text_font(lblRec, &lv_font_montserrat_12, 0);
+    lv_obj_center(lblRec);
+
+    lv_obj_add_flag(m_badgeRec, LV_OBJ_FLAG_HIDDEN);
+
     m_labelKeyboard = lv_label_create(m_rightBox);
     lv_label_set_text(m_labelKeyboard, LV_SYMBOL_KEYBOARD);
     lv_obj_set_style_text_color(m_labelKeyboard, lv_color_hex(0x00F5D4), 0); // Cian Cyberpunk
@@ -380,6 +403,7 @@ bool HeaderBar::init(lv_obj_t* parent) {
     m_timer = lv_timer_create(timerCallback, 15000, this);
     updateNotificationBadge();
     updatePrivacyIndicators();
+    updateRecordingIndicator();
     update();
     return true;
 }
@@ -400,6 +424,21 @@ void HeaderBar::updatePrivacyIndicators() {
             lv_obj_add_flag(m_badgeMic, LV_OBJ_FLAG_HIDDEN);
         }
     }
+}
+
+void HeaderBar::updateRecordingIndicator() {
+    if (m_badgeRec && lv_obj_is_valid(m_badgeRec)) {
+        if (cbdos::capture::isRecording()) {
+            lv_obj_remove_flag(m_badgeRec, LV_OBJ_FLAG_HIDDEN);
+        } else {
+            lv_obj_add_flag(m_badgeRec, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+}
+
+void HeaderBar::recordingBadgeEventHandler(lv_event_t* e) {
+    (void)e;
+    cbdos::capture::stopRecording();
 }
 
 void HeaderBar::privacyBadgeEventHandler(lv_event_t* e) {
@@ -1293,6 +1332,7 @@ void HeaderBar::applyRailVisualStyle() {
     if (m_labelBell && lv_obj_is_valid(m_labelBell)) lv_obj_set_style_pad_right(m_labelBell, 0, 0);
     if (m_badgeCam && lv_obj_is_valid(m_badgeCam)) lv_obj_set_style_margin_right(m_badgeCam, 0, 0);
     if (m_badgeMic && lv_obj_is_valid(m_badgeMic)) lv_obj_set_style_margin_right(m_badgeMic, 0, 0);
+    if (m_badgeRec && lv_obj_is_valid(m_badgeRec)) lv_obj_set_style_margin_right(m_badgeRec, 0, 0);
     if (m_labelKeyboard && lv_obj_is_valid(m_labelKeyboard)) lv_obj_set_style_pad_right(m_labelKeyboard, 0, 0);
     if (m_labelBluetooth && lv_obj_is_valid(m_labelBluetooth)) lv_obj_set_style_pad_right(m_labelBluetooth, 0, 0);
     if (m_labelEthernet && lv_obj_is_valid(m_labelEthernet)) lv_obj_set_style_pad_right(m_labelEthernet, 0, 0);
@@ -1430,6 +1470,7 @@ void HeaderBar::setLayoutMode(HeaderLayoutResolved layout, ViewMode mode) {
     if (m_labelBell && lv_obj_is_valid(m_labelBell)) lv_obj_set_style_pad_right(m_labelBell, 8, 0);
     if (m_badgeCam && lv_obj_is_valid(m_badgeCam)) lv_obj_set_style_margin_right(m_badgeCam, 6, 0);
     if (m_badgeMic && lv_obj_is_valid(m_badgeMic)) lv_obj_set_style_margin_right(m_badgeMic, 6, 0);
+    if (m_badgeRec && lv_obj_is_valid(m_badgeRec)) lv_obj_set_style_margin_right(m_badgeRec, 6, 0);
     if (m_labelKeyboard && lv_obj_is_valid(m_labelKeyboard)) lv_obj_set_style_pad_right(m_labelKeyboard, 8, 0);
     if (m_labelBluetooth && lv_obj_is_valid(m_labelBluetooth)) lv_obj_set_style_pad_right(m_labelBluetooth, 8, 0);
     if (m_labelEthernet && lv_obj_is_valid(m_labelEthernet)) lv_obj_set_style_pad_right(m_labelEthernet, 8, 0);

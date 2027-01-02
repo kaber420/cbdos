@@ -27,6 +27,8 @@ namespace ui {
 lv_obj_t* QuickSettingsPanel::panelObj = nullptr;
 lv_obj_t* QuickSettingsPanel::s_prevFocused = nullptr;
 lv_obj_t* QuickSettingsPanel::s_notifSection = nullptr;
+lv_obj_t* QuickSettingsPanel::s_btnScreenRec = nullptr;
+lv_obj_t* QuickSettingsPanel::s_lblScreenRec = nullptr;
 std::vector<lv_obj_t*> QuickSettingsPanel::s_groupControls;
 
 void QuickSettingsPanel::registerControl(lv_obj_t* obj) {
@@ -62,6 +64,8 @@ void QuickSettingsPanel::hide() {
         s_groupControls.clear();
         s_prevFocused = nullptr;
         s_notifSection = nullptr;
+        s_btnScreenRec = nullptr;
+        s_lblScreenRec = nullptr;
 
         lv_obj_delete_async(panelObj);
         panelObj = nullptr;
@@ -69,6 +73,8 @@ void QuickSettingsPanel::hide() {
         s_groupControls.clear();
         s_prevFocused = nullptr;
         s_notifSection = nullptr;
+        s_btnScreenRec = nullptr;
+        s_lblScreenRec = nullptr;
         panelObj = nullptr;
     }
 }
@@ -137,6 +143,40 @@ void QuickSettingsPanel::capture_fab_switch_cb(lv_event_t* e) {
         return;
     }
     cbdos::capture::setFloatingButtonEnabledFromUi(checked);
+}
+
+void QuickSettingsPanel::refreshCaptureState() {
+    if (!panelObj || !lv_obj_is_valid(panelObj) || !s_btnScreenRec || !lv_obj_is_valid(s_btnScreenRec)) {
+        return;
+    }
+    if (cbdos::capture::isRecording()) {
+        lv_obj_set_style_bg_color(s_btnScreenRec, lv_color_hex(0xDC2626), 0);
+        if (s_lblScreenRec && lv_obj_is_valid(s_lblScreenRec)) {
+            lv_label_set_text(s_lblScreenRec, LV_SYMBOL_STOP " Detener grabacion");
+        }
+    } else {
+        lv_obj_set_style_bg_color(s_btnScreenRec, lv_color_hex(0x334155), 0);
+        if (s_lblScreenRec && lv_obj_is_valid(s_lblScreenRec)) {
+            lv_label_set_text(s_lblScreenRec, LV_SYMBOL_VIDEO " Grabar pantalla");
+        }
+    }
+}
+
+void QuickSettingsPanel::screen_rec_btn_cb(lv_event_t* e) {
+    (void)e;
+    if (!cbdos::capture::hasEncoder()) {
+        UIManager::showToast("Grabacion no disponible en esta placa");
+        return;
+    }
+    if (cbdos::capture::isRecording()) {
+        cbdos::capture::stopRecording();
+        refreshCaptureState();
+    } else {
+        QuickSettingsPanel::hide();
+        if (!cbdos::capture::startRecording()) {
+            UIManager::showToast("No se pudo iniciar grabacion");
+        }
+    }
 }
 
 void QuickSettingsPanel::ble_switch_cb(lv_event_t* e) {
@@ -360,6 +400,22 @@ void QuickSettingsPanel::toggle() {
     if (!cbdos::capture::hasEncoder()) lv_obj_add_state(swCap, LV_STATE_DISABLED);
     lv_obj_add_event_cb(swCap, capture_fab_switch_cb, LV_EVENT_VALUE_CHANGED, NULL);
     registerControl(swCap);
+
+    // Fila 1d: Botón Grabar / Detener pantalla
+    s_btnScreenRec = lv_button_create(panelObj);
+    lv_obj_set_width(s_btnScreenRec, lv_pct(100));
+    lv_obj_set_height(s_btnScreenRec, 32);
+    DefaultTheme::applyButton(s_btnScreenRec, 8);
+    if (!cbdos::capture::hasEncoder()) {
+        lv_obj_add_state(s_btnScreenRec, LV_STATE_DISABLED);
+    }
+    lv_obj_add_event_cb(s_btnScreenRec, screen_rec_btn_cb, LV_EVENT_CLICKED, NULL);
+    registerControl(s_btnScreenRec);
+
+    s_lblScreenRec = lv_label_create(s_btnScreenRec);
+    lv_obj_set_style_text_font(s_lblScreenRec, &lv_font_montserrat_12, 0);
+    lv_obj_center(s_lblScreenRec);
+    refreshCaptureState();
 
     // Fila 2: Slider Volumen
     lv_obj_t* sliderVol = createSliderRow(panelObj, LV_SYMBOL_AUDIO " Volumen",

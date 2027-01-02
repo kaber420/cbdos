@@ -30,6 +30,7 @@ static bool s_fabEnabled = false;
 
 static std::atomic<bool> s_recording{false};
 static std::atomic<bool> s_stopRequested{false};
+static std::atomic<bool> s_stateDirty{false};
 static std::string s_recordPath;
 static uint8_t s_recordFps = 6;
 static uint8_t s_recordQuality = 70;
@@ -203,7 +204,7 @@ static bool patchAviHeader(FILE* f, uint32_t width, uint32_t height, uint32_t fp
 
 static void recordTask(void*) {
     struct Done {
-        ~Done() { s_recording = false; s_busy = false; cbdos::rtos::deleteTask(nullptr); }
+        ~Done() { s_recording = false; s_busy = false; s_stateDirty = true; cbdos::rtos::deleteTask(nullptr); }
     } done;
 
     if (!storage::isSdMounted()) {
@@ -295,6 +296,7 @@ static void recordTask(void*) {
 
 bool isRecording() { return s_recording.load(); }
 std::string currentRecordingPath() { return s_recordPath; }
+bool consumeStateDirty() { return s_stateDirty.exchange(false); }
 
 bool captureJpegFrame(std::vector<uint8_t>& out, uint8_t quality, uint16_t* outW, uint16_t* outH) {
     if (!s_encoder) return false;
@@ -327,12 +329,14 @@ bool startRecording(uint8_t fps, uint8_t quality) {
         s_busy = false;
         return false;
     }
+    s_stateDirty = true;
     return true;
 }
 
 bool stopRecording() {
     if (!s_recording.load()) return false;
     s_stopRequested = true;
+    s_stateDirty = true;
     return true;
 }
 

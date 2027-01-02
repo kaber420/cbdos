@@ -44,6 +44,7 @@ public:
     void update();
     void updateNotificationBadge();
     void updatePrivacyIndicators();
+    void updateRecordingIndicator();
     void updateKeyboardStatus();
     void updateBluetoothStatus();
     void onThemeChanged(cbdos::theme::ThemeType theme, const cbdos::theme::ThemePalette& palette);
@@ -77,6 +78,7 @@ public:
 private:
     static void eventHandler(lv_event_t* e);
     static void privacyBadgeEventHandler(lv_event_t* e);
+    static void recordingBadgeEventHandler(lv_event_t* e);
     static void railItemEventHandler(lv_event_t* e);
     static void backBtnEventHandler(lv_event_t* e);
     static void backBtnTimerCallback(lv_timer_t* t);
@@ -138,6 +140,7 @@ private:
     lv_obj_t* m_labelBell;
     lv_obj_t* m_badgeCam;
     lv_obj_t* m_badgeMic;
+    lv_obj_t* m_badgeRec;
     lv_obj_t* m_labelBluetooth;
     lv_obj_t* m_labelKeyboard;
     lv_obj_t* m_btnRightAction;
