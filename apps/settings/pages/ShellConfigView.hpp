@@ -14,6 +14,7 @@ public:
 
     bool onCreate(lv_obj_t* parent) override;
     void onDestroy() override;
+    void onThemeChanged(cbdos::theme::ThemeType theme, const cbdos::theme::ThemePalette& palette) override;
 
 private:
     void rebuildContent();
@@ -22,6 +23,8 @@ private:
     std::string resolveEntryLabel(const std::string& id, bool isEnglish) const;
 
     static void policyBtnCb(lv_event_t* e);
+    static void themeBtnCb(lv_event_t* e);
+    static void surfaceBtnCb(lv_event_t* e);
     static void railMoveUpCb(lv_event_t* e);
     static void railMoveDownCb(lv_event_t* e);
     static void railRemoveCb(lv_event_t* e);

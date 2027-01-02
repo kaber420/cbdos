@@ -72,6 +72,8 @@ bool ConfigManager::loadSystem(SystemConfig& cfg) {
         cfg.daylightOffsetSeconds = backend->getInt("dst_off", 0);
         cfg.screenTimeoutSeconds = backend->getUInt("scr_tout", 60);
         cfg.defaultTheme = backend->getString("theme", "dark");
+        cfg.surfaceStyle = backend->getUChar("ui_surface", 0);
+        if (cfg.surfaceStyle > 2) cfg.surfaceStyle = 0;
         cfg.language = backend->getString("lang", "es");
         if (cfg.language != "en") cfg.language = "es";
         cfg.headerLayoutPolicy = backend->getUChar("hdr_layout", CBDOS_DEFAULT_HEADER_LAYOUT);
@@ -95,6 +97,8 @@ bool ConfigManager::saveSystem(const SystemConfig& cfg) {
         backend->setInt("dst_off", cfg.daylightOffsetSeconds);
         backend->setUInt("scr_tout", cfg.screenTimeoutSeconds);
         backend->setString("theme", cfg.defaultTheme);
+        uint8_t safeSurface = (cfg.surfaceStyle <= 2) ? cfg.surfaceStyle : 0;
+        backend->setUChar("ui_surface", safeSurface);
         std::string lang = (cfg.language == "en") ? "en" : "es";
         backend->setString("lang", lang);
         uint8_t hdrPolicy = (cfg.headerLayoutPolicy <= 3) ? cfg.headerLayoutPolicy : 0;
@@ -208,6 +212,37 @@ void ConfigManager::setHeaderLayoutPolicy(uint8_t policy) {
     auto* backend = cbdos::persistence::getBackend();
     if (backend && backend->begin("cbdos_sys", false)) {
         backend->setUChar("hdr_layout", safePolicy);
+        backend->end();
+    }
+}
+
+std::string ConfigManager::getThemeId() {
+    SystemConfig cfg;
+    loadSystem(cfg);
+    return cfg.defaultTheme;
+}
+
+void ConfigManager::setThemeId(const std::string& themeId) {
+    s_cachedSys.defaultTheme = themeId;
+    auto* backend = cbdos::persistence::getBackend();
+    if (backend && backend->begin("cbdos_sys", false)) {
+        backend->setString("theme", themeId);
+        backend->end();
+    }
+}
+
+uint8_t ConfigManager::getSurfaceStyle() {
+    SystemConfig cfg;
+    loadSystem(cfg);
+    return cfg.surfaceStyle;
+}
+
+void ConfigManager::setSurfaceStyle(uint8_t style) {
+    uint8_t safeStyle = (style <= 2) ? style : 0;
+    s_cachedSys.surfaceStyle = safeStyle;
+    auto* backend = cbdos::persistence::getBackend();
+    if (backend && backend->begin("cbdos_sys", false)) {
+        backend->setUChar("ui_surface", safeStyle);
         backend->end();
     }
 }

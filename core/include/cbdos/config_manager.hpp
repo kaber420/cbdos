@@ -75,6 +75,7 @@ struct SystemConfig {
     int32_t daylightOffsetSeconds = 0;
     uint32_t screenTimeoutSeconds = 60;
     std::string defaultTheme = "dark";
+    uint8_t surfaceStyle = 0; // 0=Translucent, 1=Frosted, 2=Solid (NVS cbdos_sys/ui_surface)
     std::string language = "es"; // Fase 1 i18n: "es" | "en" (NVS cbdos_sys/lang)
     uint8_t headerLayoutPolicy = 0; // 0=Auto, 1=TopBar, 2=SideBarDocked, 3=SideBarOverlay (NVS cbdos_sys/hdr_layout)
 };
@@ -105,6 +106,10 @@ public:
     void setLanguage(const std::string& lang); // "es" | "en", otro -> "es"
     uint8_t getHeaderLayoutPolicy();
     void setHeaderLayoutPolicy(uint8_t policy); // 0=Auto, 1=TopBar, 2=SideBarDocked, 3=SideBarOverlay
+    std::string getThemeId();
+    void setThemeId(const std::string& themeId);
+    uint8_t getSurfaceStyle();
+    void setSurfaceStyle(uint8_t style); // 0=Translucent, 1=Frosted, 2=Solid
 
     // WiFi
     bool loadWiFi(WiFiConfig& cfg);

@@ -19,6 +19,16 @@ public:
     const cbdos::theme::ThemePalette& getPalette() const;
     const cbdos::theme::ThemePalette& getPalette(cbdos::theme::ThemeType theme) const;
     const char* getThemeName(cbdos::theme::ThemeType theme) const;
+    bool isLightTheme() const;
+
+    void setSurfaceStyle(cbdos::theme::SurfaceStyle style);
+    cbdos::theme::SurfaceStyle getSurfaceStyle() const;
+    const char* getSurfaceStyleName(cbdos::theme::SurfaceStyle style) const;
+
+    // Helpers de opacidad LVGL según SurfaceStyle
+    lv_opa_t panelOpa() const;
+    lv_opa_t sunkenOpa() const;
+    lv_opa_t barOpa(bool isOverlay) const;
 
     void registerCallback(ThemeChangeCallback callback);
     
@@ -34,6 +44,8 @@ public:
     lv_color_t colorSuccess() const { return lv_color_hex(getPalette().success); }
     lv_color_t colorWarning() const { return lv_color_hex(getPalette().warning); }
     lv_color_t colorError() const { return lv_color_hex(getPalette().error); }
+    lv_color_t colorButtonPressed() const;
+    lv_color_t colorSunkenBg() const;
 
 private:
     ThemeEngine();
@@ -42,6 +54,7 @@ private:
     ThemeEngine& operator=(const ThemeEngine&) = delete;
 
     cbdos::theme::ThemeType m_currentTheme;
+    cbdos::theme::SurfaceStyle m_surfaceStyle;
     std::vector<ThemeChangeCallback> m_callbacks;
 };
 

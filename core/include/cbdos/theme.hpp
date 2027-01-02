@@ -7,7 +7,15 @@ namespace theme {
 enum class ThemeType {
     Cyberpunk = 0,
     Matrix,
-    SolarAmber
+    SolarAmber,
+    Graphite,
+    Frosted
+};
+
+enum class SurfaceStyle : uint8_t {
+    Translucent = 0,
+    Frosted = 1,
+    Solid = 2
 };
 
 struct ThemePalette {
@@ -29,6 +37,11 @@ void setTheme(ThemeType theme);
 const ThemePalette& getPalette();
 const ThemePalette& getPalette(ThemeType theme);
 const char* getThemeName(ThemeType theme);
+bool isLightTheme(ThemeType theme);
+
+SurfaceStyle getSurfaceStyle();
+void setSurfaceStyle(SurfaceStyle style);
+const char* getSurfaceStyleName(SurfaceStyle style);
 
 } // namespace theme
 } // namespace cbdos

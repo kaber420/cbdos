@@ -4,6 +4,7 @@
 #include "UIManager.hpp"
 #include "UiMetrics.hpp"
 #include "themes/DefaultTheme.h"
+#include "cbdos/config_manager.hpp"
 #include "cbdos/language.hpp"
 #include "cbdos_build_profile.h"
 
@@ -21,6 +22,34 @@ static const char* policyDisplayName(HeaderLayoutPolicy policy, bool isEnglish) 
         case HeaderLayoutPolicy::Auto:
         default:
             return isEnglish ? "Auto (Adaptive)" : "Auto (Adaptativa)";
+    }
+}
+
+static const char* surfaceDisplayName(cbdos::theme::SurfaceStyle style, bool isEnglish) {
+    switch (style) {
+        case cbdos::theme::SurfaceStyle::Frosted:
+            return "Frosted";
+        case cbdos::theme::SurfaceStyle::Solid:
+            return isEnglish ? "Solid" : "Solido";
+        case cbdos::theme::SurfaceStyle::Translucent:
+        default:
+            return isEnglish ? "Translucent" : "Translucido";
+    }
+}
+
+static const char* themeTypeToId(cbdos::theme::ThemeType theme) {
+    switch (theme) {
+        case cbdos::theme::ThemeType::Matrix:
+            return "matrix";
+        case cbdos::theme::ThemeType::SolarAmber:
+            return "solar";
+        case cbdos::theme::ThemeType::Graphite:
+            return "graphite";
+        case cbdos::theme::ThemeType::Frosted:
+            return "frosted";
+        case cbdos::theme::ThemeType::Cyberpunk:
+        default:
+            return "cyberpunk";
     }
 }
 
@@ -61,6 +90,14 @@ void ShellConfigView::onDestroy() {
     m_dashIds.clear();
     m_pickerIds.clear();
     BaseView::onDestroy();
+}
+
+void ShellConfigView::onThemeChanged(cbdos::theme::ThemeType theme, const cbdos::theme::ThemePalette& palette) {
+    (void)theme;
+    (void)palette;
+    if (m_container && lv_obj_is_valid(m_container)) {
+        rebuildContent();
+    }
 }
 
 std::string ShellConfigView::resolveEntryLabel(const std::string& id, bool isEnglish) const {
@@ -145,6 +182,135 @@ void ShellConfigView::rebuildContent() {
             }
         }
     }
+
+    // ------------------------------------------------------------------
+    // 1b. Apariencia Global (Paleta / Tema y Estilo de Superficie)
+    // ------------------------------------------------------------------
+#if !defined(CONFIG_CBDOS_PROFILE_RED)
+    {
+        auto& te = ThemeEngine::getInstance();
+        const auto curTheme = te.getCurrentTheme();
+        const auto curSurface = te.getSurfaceStyle();
+
+        lv_obj_t* card = lv_obj_create(m_container);
+        lv_obj_set_width(card, LV_PCT(100));
+        lv_obj_set_height(card, LV_SIZE_CONTENT);
+        DefaultTheme::applyRaisedCard(card, 14);
+        lv_obj_set_style_pad_all(card, 14, 0);
+        lv_obj_set_style_pad_row(card, 10, 0);
+        lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
+
+        lv_obj_t* hdr = lv_label_create(card);
+        lv_label_set_text(hdr, isEnglish ? "Global Appearance" : "Apariencia Global");
+        lv_obj_set_style_text_color(hdr, lv_color_hex(palette.textPrimary), 0);
+        lv_obj_set_style_text_font(hdr, &lv_font_montserrat_16, 0);
+
+        lv_obj_t* themeLbl = lv_label_create(card);
+        lv_label_set_text(themeLbl, isEnglish ? "Palette / Theme" : "Paleta / Tema");
+        lv_obj_set_style_text_color(themeLbl, lv_color_hex(palette.textSecondary), 0);
+        lv_obj_set_style_text_font(themeLbl, &lv_font_montserrat_12, 0);
+
+        lv_obj_t* themeRow = lv_obj_create(card);
+        lv_obj_remove_flag(themeRow, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_width(themeRow, LV_PCT(100));
+        lv_obj_set_height(themeRow, LV_SIZE_CONTENT);
+        lv_obj_set_style_bg_opa(themeRow, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_border_width(themeRow, 0, 0);
+        lv_obj_set_style_pad_all(themeRow, 0, 0);
+        lv_obj_set_style_pad_column(themeRow, 8, 0);
+        lv_obj_set_style_pad_row(themeRow, 8, 0);
+        lv_obj_set_flex_flow(themeRow, LV_FLEX_FLOW_ROW_WRAP);
+        lv_obj_set_flex_align(themeRow, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+        const cbdos::theme::ThemeType themes[5] = {
+            cbdos::theme::ThemeType::Cyberpunk,
+            cbdos::theme::ThemeType::Matrix,
+            cbdos::theme::ThemeType::SolarAmber,
+            cbdos::theme::ThemeType::Graphite,
+            cbdos::theme::ThemeType::Frosted
+        };
+
+        for (int i = 0; i < 5; ++i) {
+            const auto t = themes[i];
+            const bool active = (t == curTheme);
+            const auto& tp = te.getPalette(t);
+
+            lv_obj_t* btn = lv_button_create(themeRow);
+            lv_obj_set_size(btn, LV_SIZE_CONTENT, 36);
+            DefaultTheme::applyButton(btn, 10);
+            lv_obj_set_style_pad_hor(btn, 12, 0);
+            lv_obj_set_flex_flow(btn, LV_FLEX_FLOW_ROW);
+            lv_obj_set_flex_align(btn, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+            lv_obj_set_style_pad_column(btn, 6, 0);
+            if (active) {
+                lv_obj_set_style_border_color(btn, lv_color_hex(palette.accent), 0);
+                lv_obj_set_style_border_width(btn, 2, 0);
+            }
+            lv_obj_set_user_data(btn, reinterpret_cast<void*>(static_cast<uintptr_t>(t)));
+            lv_obj_add_event_cb(btn, themeBtnCb, LV_EVENT_CLICKED, this);
+
+            lv_obj_t* swatch = lv_obj_create(btn);
+            lv_obj_remove_flag(swatch, LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_remove_flag(swatch, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_set_size(swatch, 12, 12);
+            lv_obj_set_style_radius(swatch, LV_RADIUS_CIRCLE, 0);
+            lv_obj_set_style_bg_color(swatch, lv_color_hex(tp.panel), 0);
+            lv_obj_set_style_bg_opa(swatch, LV_OPA_COVER, 0);
+            lv_obj_set_style_border_width(swatch, 2, 0);
+            lv_obj_set_style_border_color(swatch, lv_color_hex(tp.accent), 0);
+            lv_obj_set_style_pad_all(swatch, 0, 0);
+
+            lv_obj_t* lbl = lv_label_create(btn);
+            lv_label_set_text(lbl, te.getThemeName(t));
+            lv_obj_set_style_text_color(lbl, lv_color_hex(active ? palette.accent : palette.textPrimary), 0);
+            lv_obj_set_style_text_font(lbl, &lv_font_montserrat_12, 0);
+        }
+
+        lv_obj_t* surfLbl = lv_label_create(card);
+        lv_label_set_text(surfLbl, isEnglish ? "Surface Style" : "Estilo de Superficie");
+        lv_obj_set_style_text_color(surfLbl, lv_color_hex(palette.textSecondary), 0);
+        lv_obj_set_style_text_font(surfLbl, &lv_font_montserrat_12, 0);
+
+        lv_obj_t* surfRow = lv_obj_create(card);
+        lv_obj_remove_flag(surfRow, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_width(surfRow, LV_PCT(100));
+        lv_obj_set_height(surfRow, LV_SIZE_CONTENT);
+        lv_obj_set_style_bg_opa(surfRow, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_border_width(surfRow, 0, 0);
+        lv_obj_set_style_pad_all(surfRow, 0, 0);
+        lv_obj_set_style_pad_column(surfRow, 8, 0);
+        lv_obj_set_flex_flow(surfRow, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(surfRow, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+        const cbdos::theme::SurfaceStyle styles[3] = {
+            cbdos::theme::SurfaceStyle::Translucent,
+            cbdos::theme::SurfaceStyle::Frosted,
+            cbdos::theme::SurfaceStyle::Solid
+        };
+
+        for (int i = 0; i < 3; ++i) {
+            const auto st = styles[i];
+            const bool active = (st == curSurface);
+
+            lv_obj_t* btn = lv_button_create(surfRow);
+            lv_obj_set_height(btn, 38);
+            lv_obj_set_flex_grow(btn, 1);
+            DefaultTheme::applyButton(btn, 10);
+            if (active) {
+                lv_obj_set_style_border_color(btn, lv_color_hex(palette.accent), 0);
+                lv_obj_set_style_border_width(btn, 2, 0);
+            }
+            lv_obj_set_user_data(btn, reinterpret_cast<void*>(static_cast<uintptr_t>(st)));
+            lv_obj_add_event_cb(btn, surfaceBtnCb, LV_EVENT_CLICKED, this);
+
+            lv_obj_t* lbl = lv_label_create(btn);
+            lv_label_set_text(lbl, surfaceDisplayName(st, isEnglish));
+            lv_obj_set_style_text_color(lbl, lv_color_hex(active ? palette.accent : palette.textPrimary), 0);
+            lv_obj_set_style_text_font(lbl, &lv_font_montserrat_12, 0);
+            lv_obj_center(lbl);
+        }
+    }
+#endif
 
     // ------------------------------------------------------------------
     // 2. Elementos de la Barra Lateral (Rail)
@@ -474,6 +640,35 @@ void ShellConfigView::policyBtnCb(lv_event_t* e) {
 
     const bool isEnglish = (cbdos::lang::getLanguage() == cbdos::lang::Lang::EN);
     UIManager::showToast(policyDisplayName(next, isEnglish), 1800);
+    self->rebuildContent();
+}
+
+void ShellConfigView::themeBtnCb(lv_event_t* e) {
+    auto* self = static_cast<ShellConfigView*>(lv_event_get_user_data(e));
+    auto* btn = static_cast<lv_obj_t*>(lv_event_get_target(e));
+    if (!self || !btn) return;
+
+    auto raw = static_cast<uint8_t>(reinterpret_cast<uintptr_t>(lv_obj_get_user_data(btn)));
+    auto next = (raw <= 4) ? static_cast<cbdos::theme::ThemeType>(raw) : cbdos::theme::ThemeType::Cyberpunk;
+
+    ConfigManager::getInstance().setThemeId(themeTypeToId(next));
+    ThemeEngine::getInstance().setTheme(next);
+    UIManager::showToast(ThemeEngine::getInstance().getThemeName(next), 1500);
+    self->rebuildContent();
+}
+
+void ShellConfigView::surfaceBtnCb(lv_event_t* e) {
+    auto* self = static_cast<ShellConfigView*>(lv_event_get_user_data(e));
+    auto* btn = static_cast<lv_obj_t*>(lv_event_get_target(e));
+    if (!self || !btn) return;
+
+    auto raw = static_cast<uint8_t>(reinterpret_cast<uintptr_t>(lv_obj_get_user_data(btn)));
+    auto next = (raw <= 2) ? static_cast<cbdos::theme::SurfaceStyle>(raw) : cbdos::theme::SurfaceStyle::Translucent;
+
+    ConfigManager::getInstance().setSurfaceStyle(static_cast<uint8_t>(next));
+    ThemeEngine::getInstance().setSurfaceStyle(next);
+    const bool isEnglish = (cbdos::lang::getLanguage() == cbdos::lang::Lang::EN);
+    UIManager::showToast(surfaceDisplayName(next, isEnglish), 1500);
     self->rebuildContent();
 }
 

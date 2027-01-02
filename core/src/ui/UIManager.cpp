@@ -101,6 +101,28 @@ bool UIManager::init(lv_obj_t* rootScreen) {
 
     // 1. Inicializar ThemeEngine y SystemIcons
     ThemeEngine::getInstance().init();
+#if !defined(CONFIG_CBDOS_PROFILE_RED)
+    {
+        const std::string savedTheme = ConfigManager::getInstance().getThemeId();
+        cbdos::theme::ThemeType themeType = cbdos::theme::ThemeType::Cyberpunk;
+        if (savedTheme == "matrix") {
+            themeType = cbdos::theme::ThemeType::Matrix;
+        } else if (savedTheme == "solar") {
+            themeType = cbdos::theme::ThemeType::SolarAmber;
+        } else if (savedTheme == "graphite") {
+            themeType = cbdos::theme::ThemeType::Graphite;
+        } else if (savedTheme == "frosted") {
+            themeType = cbdos::theme::ThemeType::Frosted;
+        }
+        ThemeEngine::getInstance().setTheme(themeType);
+
+        const uint8_t savedSurface = ConfigManager::getInstance().getSurfaceStyle();
+        const auto surfaceStyle = (savedSurface <= 2)
+            ? static_cast<cbdos::theme::SurfaceStyle>(savedSurface)
+            : cbdos::theme::SurfaceStyle::Translucent;
+        ThemeEngine::getInstance().setSurfaceStyle(surfaceStyle);
+    }
+#endif
     SystemIcons::init();
     const auto& palette = ThemeEngine::getInstance().getPalette();
 
