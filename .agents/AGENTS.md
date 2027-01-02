@@ -39,7 +39,6 @@
    - **Prohibido Compilar Automáticamente tras Cada Edición:** NO ejecutar `idf.py build` ni `pio run` de forma automática después de cada cambio de código o ajuste visual (desgasta el SSD y pierde tiempo). Compilar **únicamente** cuando el usuario lo pida explícitamente o al ejecutar un flasheo solicitado.
 
 4. **Desacoplamiento y Sistema Reactivo:**
-   - **Arranque "Offline-First":** Prohibido iniciar la red (Wi-Fi/BT) de fondo de forma síncrona al arranque. El SO debe funcionar de forma autónoma.
    - **Cero Polling Innecesario:** La UI y el sistema deben ser reactivos (basados en interrupciones, callbacks y flags como `m_statusDirty = true`). Estrictamente prohibido usar temporizadores cíclicos para consultar el hardware a menos que sea físicamente inevitable.
 
 5. **Uso de Opencode y Modelos AI (Evaluación de Planes):**
