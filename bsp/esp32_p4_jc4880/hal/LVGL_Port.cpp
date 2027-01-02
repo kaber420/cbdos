@@ -74,7 +74,12 @@ bool IRAM_ATTR LVGL_Port::onFrameBufComplete(esp_lcd_panel_handle_t panel,
 }
 
 void LVGL_Port::flushCallback(lv_display_t* disp, const lv_area_t* area, uint8_t* px_map) {
+    (void)area;
     if (!LuaBridge::isUIPaused()) {
+        if (!lv_display_flush_is_last(disp)) {
+            lv_display_flush_ready(disp);
+            return;
+        }
         esp_lcd_panel_handle_t panel_handle = DisplayHAL::getInstance().getPanelHandle();
         if (panel_handle) {
             int w = DisplayHAL::getInstance().getWidth();
@@ -238,7 +243,7 @@ void LVGL_Port::lvglTask(void* arg) {
             self->unlock();
         }
         if (next_ms < 5) next_ms = 5;
-        if (next_ms > 33) next_ms = 33;
+        if (next_ms > 16) next_ms = 16;
         vTaskDelay(pdMS_TO_TICKS(next_ms));
     }
     vTaskDelete(NULL);
@@ -310,7 +315,7 @@ esp_err_t LVGL_Port::init(int h_res, int v_res) {
     }
 
     lv_display_set_color_format(display, LV_COLOR_FORMAT_RGB565);
-    lv_display_set_buffers(display, lvRenderBuf, NULL, buffer_size_bytes, LV_DISPLAY_RENDER_MODE_FULL);
+    lv_display_set_buffers(display, lvRenderBuf, NULL, buffer_size_bytes, LV_DISPLAY_RENDER_MODE_DIRECT);
     lv_display_set_flush_cb(display, flushCallback);
     setOrientation(cbdos::display::Orientation::Landscape);
 

@@ -15,15 +15,14 @@ bool init() {
 
 DisplayCaps getCapabilities() {
     DisplayCaps caps;
-    if (isLandscape()) {
-        caps.width = DisplayHAL::getInstance().getHeight();
-        caps.height = DisplayHAL::getInstance().getWidth();
-    } else {
-        caps.width = DisplayHAL::getInstance().getWidth();
-        caps.height = DisplayHAL::getInstance().getHeight();
-    }
+    const int nativeW = DisplayHAL::getInstance().getWidth();
+    const int nativeH = DisplayHAL::getInstance().getHeight();
+    const bool nativeLandscape = (nativeW > nativeH);
+    const bool swapped = (nativeLandscape != isLandscape());
+    caps.width = swapped ? nativeH : nativeW;
+    caps.height = swapped ? nativeW : nativeH;
     caps.hasHardware2D = true;  // ESP32-P4 PPA / DMA2D
-    caps.targetFps = 60;
+    caps.targetFps = cbdos::board::display::FPS;
     caps.isTouchSupported = true;
     return caps;
 }
