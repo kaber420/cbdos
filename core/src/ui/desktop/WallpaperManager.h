@@ -65,6 +65,10 @@ private:
 
     bool ensureBufferAllocated(uint32_t width, uint32_t height);
     bool loadFromFlash();
+    bool loadFromCacheFile(const char* cachePath);
+    bool saveToCacheFile(const char* cachePath, uint32_t targetW, uint32_t targetH);
+    void persistFitOptions(const WallpaperFitOptions& options);
+    WallpaperFitOptions loadFitOptions() const;
 
     std::string currentPath;
     bool hasCustomWallpaper;

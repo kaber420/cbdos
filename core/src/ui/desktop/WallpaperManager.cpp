@@ -23,6 +23,9 @@ namespace {
 
 static const char* TAG = "Wallpaper";
 static constexpr const char* FLASH_WALLPAPER_PATH = "/spiffs/wallpaper.bin";
+static constexpr const char* SD_WALLPAPER_DIR = "/sdcard/.cbdos";
+static constexpr const char* SD_WALLPAPER_PATH = "/sdcard/.cbdos/wallpaper.bin";
+static constexpr size_t IO_CHUNK_BYTES = 16384; // 16 KB por bloque para SPIFFS/SD
 static constexpr uint32_t WALLPAPER_FILE_MAGIC = 0x57504231u; // "WPB1"
 static constexpr uint32_t LEGACY_WIDTH = 320;
 static constexpr uint32_t LEGACY_HEIGHT = 480;
@@ -429,17 +432,42 @@ bool decodeFileFitted(const std::string& path,
     return decodeLvglImageFitted(lvglPath, dst, dstW, dstH, options, outOrigW, outOrigH, dstStrideBytes);
 }
 
+bool readAllChunked(FILE* f, uint8_t* dst, size_t totalBytes) {
+    size_t offset = 0;
+    while (offset < totalBytes) {
+        const size_t chunk = std::min(IO_CHUNK_BYTES, totalBytes - offset);
+        const size_t got = std::fread(dst + offset, 1, chunk, f);
+        if (got == 0) {
+            return false;
+        }
+        offset += got;
+    }
+    return true;
+}
+
+bool writeAllChunked(FILE* f, const uint8_t* src, size_t totalBytes) {
+    size_t offset = 0;
+    while (offset < totalBytes) {
+        const size_t chunk = std::min(IO_CHUNK_BYTES, totalBytes - offset);
+        const size_t put = std::fwrite(src + offset, 1, chunk, f);
+        if (put != chunk) {
+            return false;
+        }
+        offset += put;
+    }
+    return true;
+}
+
 bool readDrawBufPixels(FILE* f, lv_draw_buf_t* buf, uint32_t width, uint32_t height) {
     if (!f || !buf || !buf->data) return false;
     const size_t rowBytes = static_cast<size_t>(width) * sizeof(uint16_t);
     const uint32_t stride = buf->header.stride;
     if (stride == rowBytes) {
-        const size_t totalBytes = rowBytes * height;
-        return std::fread(buf->data, 1, totalBytes, f) == totalBytes;
+        return readAllChunked(f, buf->data, rowBytes * height);
     }
     for (uint32_t y = 0; y < height; ++y) {
         uint8_t* row = buf->data + static_cast<size_t>(y) * stride;
-        if (std::fread(row, 1, rowBytes, f) != rowBytes) {
+        if (!readAllChunked(f, row, rowBytes)) {
             return false;
         }
     }
@@ -451,16 +479,46 @@ bool writeDrawBufPixels(FILE* f, const lv_draw_buf_t* buf, uint32_t width, uint3
     const size_t rowBytes = static_cast<size_t>(width) * sizeof(uint16_t);
     const uint32_t stride = buf->header.stride;
     if (stride == rowBytes) {
-        const size_t totalBytes = rowBytes * height;
-        return std::fwrite(buf->data, 1, totalBytes, f) == totalBytes;
+        return writeAllChunked(f, buf->data, rowBytes * height);
     }
     for (uint32_t y = 0; y < height; ++y) {
         const uint8_t* row = buf->data + static_cast<size_t>(y) * stride;
-        if (std::fwrite(row, 1, rowBytes, f) != rowBytes) {
+        if (!writeAllChunked(f, row, rowBytes)) {
             return false;
         }
     }
     return true;
+}
+
+bool isValidCacheFile(const char* path) {
+    if (!path || !path[0]) return false;
+    FILE* f = std::fopen(path, "rb");
+    if (!f) return false;
+
+    std::fseek(f, 0, SEEK_END);
+    const long fsize = std::ftell(f);
+    std::fseek(f, 0, SEEK_SET);
+    if (fsize <= 0) {
+        std::fclose(f);
+        return false;
+    }
+
+    WallpaperFileHeader hdr{};
+    bool valid = false;
+    if (static_cast<size_t>(fsize) >= sizeof(WallpaperFileHeader) &&
+        std::fread(&hdr, 1, sizeof(hdr), f) == sizeof(hdr) &&
+        hdr.magic == WALLPAPER_FILE_MAGIC &&
+        hdr.width > 0 && hdr.height > 0 &&
+        hdr.cf == LV_COLOR_FORMAT_RGB565 &&
+        hdr.dataSize == static_cast<uint32_t>(hdr.width) * hdr.height * 2 &&
+        static_cast<size_t>(fsize) >= sizeof(WallpaperFileHeader) + hdr.dataSize) {
+        valid = true;
+    } else if (static_cast<size_t>(fsize) == LEGACY_BUFFER_SIZE) {
+        valid = true;
+    }
+
+    std::fclose(f);
+    return valid;
 }
 
 bool probeImageDimensions(const std::string& lvglPath, uint32_t& outW, uint32_t& outH) {
@@ -685,8 +743,52 @@ bool WallpaperManager::ensureBufferAllocated(uint32_t width, uint32_t height) {
     return true;
 }
 
-bool WallpaperManager::loadFromFlash() {
-    FILE* f = std::fopen(FLASH_WALLPAPER_PATH, "rb");
+bool WallpaperManager::saveToCacheFile(const char* cachePath, uint32_t targetW, uint32_t targetH) {
+    if (!cachePath || !customDrawBuf || !customDrawBuf->data || targetW == 0 || targetH == 0) {
+        return false;
+    }
+
+    // Borrar archivo previo para liberar bloques en SPIFFS y evitar fragmentación
+    std::remove(cachePath);
+
+    FILE* f = std::fopen(cachePath, "wb");
+    if (!f) {
+        CBD_LOG_W(TAG, "No se pudo abrir %s para escritura", cachePath);
+        return false;
+    }
+
+    const uint32_t packedBytes = targetW * targetH * static_cast<uint32_t>(sizeof(uint16_t));
+    WallpaperFileHeader hdr{};
+    hdr.magic = WALLPAPER_FILE_MAGIC;
+    hdr.width = static_cast<uint16_t>(targetW);
+    hdr.height = static_cast<uint16_t>(targetH);
+    hdr.cf = static_cast<uint16_t>(LV_COLOR_FORMAT_RGB565);
+    hdr.flags = 0;
+    hdr.dataSize = packedBytes;
+
+    const size_t wh = std::fwrite(&hdr, 1, sizeof(hdr), f);
+    const bool wdOk = (wh == sizeof(hdr)) && writeDrawBufPixels(f, customDrawBuf, targetW, targetH);
+    const int flushRes = wdOk ? std::fflush(f) : -1;
+    std::fclose(f);
+
+    if (wh == sizeof(hdr) && wdOk && flushRes == 0) {
+        CBD_LOG_I(TAG, "Fondo guardado en %s (%ux%u, %u bytes)",
+                  cachePath,
+                  static_cast<unsigned>(targetW),
+                  static_cast<unsigned>(targetH),
+                  static_cast<unsigned>(packedBytes));
+        return true;
+    }
+
+    std::remove(cachePath);
+    CBD_LOG_W(TAG, "Escritura incompleta en %s (archivo corrupto eliminado)", cachePath);
+    return false;
+}
+
+bool WallpaperManager::loadFromCacheFile(const char* cachePath) {
+    if (!cachePath || !cachePath[0]) return false;
+
+    FILE* f = std::fopen(cachePath, "rb");
     if (!f) {
         return false;
     }
@@ -695,6 +797,7 @@ bool WallpaperManager::loadFromFlash() {
     const long fsize = std::ftell(f);
     std::fseek(f, 0, SEEK_SET);
     if (fsize <= 0) {
+        CBD_LOG_W(TAG, "Cache vacia en %s", cachePath);
         std::fclose(f);
         return false;
     }
@@ -720,13 +823,14 @@ bool WallpaperManager::loadFromFlash() {
                       static_cast<unsigned>(hdr.width),
                       static_cast<unsigned>(hdr.height),
                       static_cast<unsigned>(customDrawBuf->header.stride),
-                      FLASH_WALLPAPER_PATH);
+                      cachePath);
             return true;
         }
+        CBD_LOG_W(TAG, "Lectura incompleta en %s", cachePath);
         return false;
     }
 
-    // Compatibilidad retroactiva: /spiffs/wallpaper.bin raw 320x480 RGB565 sin cabecera
+    // Compatibilidad retroactiva: raw 320x480 RGB565 sin cabecera
     if (static_cast<size_t>(fsize) == LEGACY_BUFFER_SIZE) {
         std::fseek(f, 0, SEEK_SET);
         if (!ensureBufferAllocated(LEGACY_WIDTH, LEGACY_HEIGHT)) {
@@ -738,15 +842,45 @@ bool WallpaperManager::loadFromFlash() {
         if (ok) {
             lv_draw_buf_flush_cache(customDrawBuf, nullptr);
             hasCustomWallpaper = true;
-            CBD_LOG_I(TAG, "Fondo legacy 320x480 cargado desde %s", FLASH_WALLPAPER_PATH);
+            CBD_LOG_I(TAG, "Fondo legacy 320x480 cargado desde %s", cachePath);
             return true;
         }
+        CBD_LOG_W(TAG, "Lectura incompleta legacy en %s", cachePath);
         return false;
     }
 
-    CBD_LOG_W(TAG, "Formato/tamano invalido en %s (%ld bytes)", FLASH_WALLPAPER_PATH, fsize);
+    CBD_LOG_W(TAG, "Formato/tamano invalido en %s (%ld bytes)", cachePath, fsize);
     std::fclose(f);
     return false;
+}
+
+bool WallpaperManager::loadFromFlash() {
+    return loadFromCacheFile(FLASH_WALLPAPER_PATH);
+}
+
+void WallpaperManager::persistFitOptions(const WallpaperFitOptions& options) {
+    auto* backend = cbdos::persistence::getBackend();
+    if (backend && backend->begin("wallpaper", false)) {
+        backend->setUChar("fit_mode", static_cast<uint8_t>(options.mode));
+        backend->setFloat("fit_zoom", options.zoom);
+        backend->setFloat("fit_panx", options.panX);
+        backend->setFloat("fit_pany", options.panY);
+        backend->end();
+    }
+}
+
+WallpaperFitOptions WallpaperManager::loadFitOptions() const {
+    WallpaperFitOptions opts;
+    auto* backend = cbdos::persistence::getBackend();
+    if (backend && backend->begin("wallpaper", true)) {
+        const uint8_t rawMode = backend->getUChar("fit_mode", static_cast<uint8_t>(WallpaperFitMode::Cover));
+        opts.mode = (rawMode <= 2) ? static_cast<WallpaperFitMode>(rawMode) : WallpaperFitMode::Cover;
+        opts.zoom = clampFloat(backend->getFloat("fit_zoom", 1.0f), 1.0f, 4.0f);
+        opts.panX = clampFloat(backend->getFloat("fit_panx", 0.0f), -1.0f, 1.0f);
+        opts.panY = clampFloat(backend->getFloat("fit_pany", 0.0f), -1.0f, 1.0f);
+        backend->end();
+    }
+    return opts;
 }
 
 void WallpaperManager::init() {
@@ -760,9 +894,15 @@ void WallpaperManager::init() {
     currentPath = defaultWallpaper;
     hasCustomWallpaper = false;
 
+    WallpaperFitOptions opts;
     if (backend && backend->begin("wallpaper", true)) {
         isCustom = backend->getBool("custom", false);
         currentPath = backend->getString("path", defaultWallpaper);
+        const uint8_t rawMode = backend->getUChar("fit_mode", static_cast<uint8_t>(WallpaperFitMode::Cover));
+        opts.mode = (rawMode <= 2) ? static_cast<WallpaperFitMode>(rawMode) : WallpaperFitMode::Cover;
+        opts.zoom = clampFloat(backend->getFloat("fit_zoom", 1.0f), 1.0f, 4.0f);
+        opts.panX = clampFloat(backend->getFloat("fit_panx", 0.0f), -1.0f, 1.0f);
+        opts.panY = clampFloat(backend->getFloat("fit_pany", 0.0f), -1.0f, 1.0f);
         backend->end();
     }
 
@@ -772,7 +912,47 @@ void WallpaperManager::init() {
     }
 
     if (isCustom) {
-        if (!loadFromFlash()) {
+        bool loaded = false;
+
+        // 1. Priorizar cache WPB1 en MicroSD (rapida, sin deshabilitar cache de Flash / sin parpadeos MIPI-DSI)
+        if (cbdos::storage::isSdMounted()) {
+            loaded = loadFromCacheFile(SD_WALLPAPER_PATH);
+        }
+
+        // 2. Fallback: cache en Flash interna SPIFFS
+        if (!loaded) {
+            loaded = loadFromCacheFile(FLASH_WALLPAPER_PATH);
+        }
+
+        // 3. Fallback: re-decodificar imagen original desde currentPath con opciones guardadas
+        if (!loaded &&
+            !currentPath.empty() &&
+            currentPath.rfind("animated", 0) != 0 &&
+            currentPath != FLASH_WALLPAPER_PATH &&
+            currentPath != SD_WALLPAPER_PATH) {
+            uint32_t targetW = 0;
+            uint32_t targetH = 0;
+            getTargetResolution(targetW, targetH);
+            if (ensureBufferAllocated(targetW, targetH)) {
+                uint16_t* dst = reinterpret_cast<uint16_t*>(customDrawBuf->data);
+                if (decodeFileFitted(currentPath, dst, targetW, targetH, opts,
+                                     nullptr, nullptr, customDrawBuf->header.stride)) {
+                    lv_draw_buf_flush_cache(customDrawBuf, nullptr);
+                    hasCustomWallpaper = true;
+                    loaded = true;
+                    CBD_LOG_I(TAG, "Fondo recuperado re-decodificando %s", currentPath.c_str());
+                    if (cbdos::storage::isSdMounted()) {
+                        cbdos::storage::makeDir(SD_WALLPAPER_DIR);
+                        saveToCacheFile(SD_WALLPAPER_PATH, targetW, targetH);
+                    } else {
+                        saveToCacheFile(FLASH_WALLPAPER_PATH, targetW, targetH);
+                    }
+                }
+            }
+        }
+
+        if (!loaded) {
+            CBD_LOG_W(TAG, "No se pudo restaurar fondo personalizado '%s'; volviendo a default", currentPath.c_str());
             hasCustomWallpaper = false;
             currentPath = defaultWallpaper;
         }
@@ -878,33 +1058,20 @@ bool WallpaperManager::setWallpaper(const std::string& path, const WallpaperFitO
     // Volcar cache L2 -> PSRAM para coherencia DMA/PPA antes de mostrar o guardar
     lv_draw_buf_flush_cache(customDrawBuf, nullptr);
 
-    const uint32_t packedBytes = targetW * targetH * static_cast<uint32_t>(sizeof(uint16_t));
-
-    // Guardar copia adaptada con cabecera WPB1 en Flash interna (nunca toca la SD original)
-    FILE* flashFile = std::fopen(FLASH_WALLPAPER_PATH, "wb");
-    if (flashFile) {
-        WallpaperFileHeader hdr{};
-        hdr.magic = WALLPAPER_FILE_MAGIC;
-        hdr.width = static_cast<uint16_t>(targetW);
-        hdr.height = static_cast<uint16_t>(targetH);
-        hdr.cf = static_cast<uint16_t>(LV_COLOR_FORMAT_RGB565);
-        hdr.flags = 0;
-        hdr.dataSize = packedBytes;
-
-        const size_t wh = std::fwrite(&hdr, 1, sizeof(hdr), flashFile);
-        const bool wdOk = writeDrawBufPixels(flashFile, customDrawBuf, targetW, targetH);
-        std::fclose(flashFile);
-        if (wh == sizeof(hdr) && wdOk) {
-            CBD_LOG_I(TAG, "Fondo guardado en %s (%ux%u, %u bytes)",
-                      FLASH_WALLPAPER_PATH,
-                      static_cast<unsigned>(targetW),
-                      static_cast<unsigned>(targetH),
-                      static_cast<unsigned>(packedBytes));
-        } else {
-            CBD_LOG_W(TAG, "Escritura incompleta en %s", FLASH_WALLPAPER_PATH);
-        }
+    // Guardar copia adaptada con cabecera WPB1:
+    // - Si la MicroSD esta montada, escribir SOLO en SD (evita deshabilitar cache de Flash y parpadeos MIPI-DSI).
+    // - Si no hay MicroSD, usar Flash interna SPIFFS.
+    bool savedCache = false;
+    if (cbdos::storage::isSdMounted()) {
+        cbdos::storage::makeDir(SD_WALLPAPER_DIR);
+        savedCache = saveToCacheFile(SD_WALLPAPER_PATH, targetW, targetH);
     } else {
-        CBD_LOG_W(TAG, "No se pudo abrir %s para escritura", FLASH_WALLPAPER_PATH);
+        savedCache = saveToCacheFile(FLASH_WALLPAPER_PATH, targetW, targetH);
+    }
+
+    if (!savedCache) {
+        CBD_LOG_W(TAG, "No se pudo guardar cache del fondo; se intentara re-decodificar desde '%s' al reiniciar",
+                  path.c_str());
     }
 
     hasCustomWallpaper = true;
@@ -914,6 +1081,10 @@ bool WallpaperManager::setWallpaper(const std::string& path, const WallpaperFitO
     if (backend && backend->begin("wallpaper", false)) {
         backend->setBool("custom", true);
         backend->setString("path", currentPath);
+        backend->setUChar("fit_mode", static_cast<uint8_t>(options.mode));
+        backend->setFloat("fit_zoom", options.zoom);
+        backend->setFloat("fit_panx", options.panX);
+        backend->setFloat("fit_pany", options.panY);
         backend->end();
     }
 
@@ -931,7 +1102,12 @@ void WallpaperManager::restoreDefault() {
 #else
     currentPath = "animated_constellation";
 #endif
-    std::remove(FLASH_WALLPAPER_PATH);
+    if (cbdos::storage::isSdMounted()) {
+        std::remove(SD_WALLPAPER_PATH);
+    }
+    if (cbdos::storage::fileExists(FLASH_WALLPAPER_PATH)) {
+        std::remove(FLASH_WALLPAPER_PATH);
+    }
 
     auto* backend = cbdos::persistence::getBackend();
     if (backend && backend->begin("wallpaper", false)) {
@@ -964,41 +1140,23 @@ std::vector<std::string> WallpaperManager::getAvailableWallpapers() {
 }
 
 bool WallpaperManager::hasSavedFlashWallpaper() const {
-    FILE* f = std::fopen(FLASH_WALLPAPER_PATH, "rb");
-    if (!f) return false;
-
-    std::fseek(f, 0, SEEK_END);
-    const long fsize = std::ftell(f);
-    std::fseek(f, 0, SEEK_SET);
-    if (fsize <= 0) {
-        std::fclose(f);
-        return false;
+    if (cbdos::storage::isSdMounted() && isValidCacheFile(SD_WALLPAPER_PATH)) {
+        return true;
     }
-
-    WallpaperFileHeader hdr{};
-    bool valid = false;
-    if (static_cast<size_t>(fsize) >= sizeof(WallpaperFileHeader) &&
-        std::fread(&hdr, 1, sizeof(hdr), f) == sizeof(hdr) &&
-        hdr.magic == WALLPAPER_FILE_MAGIC &&
-        hdr.width > 0 && hdr.height > 0 &&
-        hdr.cf == LV_COLOR_FORMAT_RGB565 &&
-        hdr.dataSize == static_cast<uint32_t>(hdr.width) * hdr.height * 2 &&
-        static_cast<size_t>(fsize) >= sizeof(WallpaperFileHeader) + hdr.dataSize) {
-        valid = true;
-    } else if (static_cast<size_t>(fsize) == LEGACY_BUFFER_SIZE) {
-        valid = true;
-    }
-
-    std::fclose(f);
-    return valid;
+    return isValidCacheFile(FLASH_WALLPAPER_PATH);
 }
 
 bool WallpaperManager::applySavedFlashWallpaper() {
-    if (!loadFromFlash()) {
+    const char* loadedPath = nullptr;
+    if (cbdos::storage::isSdMounted() && loadFromCacheFile(SD_WALLPAPER_PATH)) {
+        loadedPath = SD_WALLPAPER_PATH;
+    } else if (loadFromFlash()) {
+        loadedPath = FLASH_WALLPAPER_PATH;
+    } else {
         return false;
     }
 
-    currentPath = FLASH_WALLPAPER_PATH;
+    currentPath = loadedPath;
     auto* backend = cbdos::persistence::getBackend();
     if (backend && backend->begin("wallpaper", false)) {
         backend->setBool("custom", true);

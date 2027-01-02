@@ -122,7 +122,11 @@ void WallpaperEditorView::buildErrorState(const char* message) {
     lv_obj_t* icon = lv_label_create(card);
     lv_label_set_text(icon, LV_SYMBOL_WARNING);
     lv_obj_set_style_text_color(icon, lv_color_hex(0xF87171), 0);
+#if defined(LV_FONT_MONTSERRAT_20) && LV_FONT_MONTSERRAT_20
     lv_obj_set_style_text_font(icon, &lv_font_montserrat_20, 0);
+#else
+    lv_obj_set_style_text_font(icon, &lv_font_montserrat_16, 0);
+#endif
 
     lv_obj_t* lbl = lv_label_create(card);
     lv_label_set_text(lbl, message);
