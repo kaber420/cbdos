@@ -98,6 +98,7 @@ private:
     void applyRailVisualStyle();
     void applyRailButtonStyle(lv_obj_t* btn, int32_t size, int32_t radius, bool active);
     void updateRailActiveState();
+    void updateRailBottomVisibility();
     bool isSideBarLayout() const {
         return m_layout == HeaderLayoutResolved::SideBarDocked ||
                m_layout == HeaderLayoutResolved::SideBarOverlay;
@@ -124,6 +125,9 @@ private:
     lv_obj_t* m_centerBox;
     lv_obj_t* m_rightBox;
     lv_obj_t* m_railSpacer;
+    lv_obj_t* m_railDivider;
+    lv_obj_t* m_railDividerBottom;
+    lv_obj_t* m_railBottomBox;
     lv_obj_t* m_railMarker;
     lv_obj_t* m_overlayBackdrop;
     lv_obj_t* m_edgeHandle;

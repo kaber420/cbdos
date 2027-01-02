@@ -31,6 +31,9 @@ HeaderBar::HeaderBar()
       m_centerBox(nullptr),
       m_rightBox(nullptr),
       m_railSpacer(nullptr),
+      m_railDivider(nullptr),
+      m_railDividerBottom(nullptr),
+      m_railBottomBox(nullptr),
       m_railMarker(nullptr),
       m_overlayBackdrop(nullptr),
       m_edgeHandle(nullptr),
@@ -140,12 +143,12 @@ bool HeaderBar::init(lv_obj_t* parent) {
     lv_obj_set_style_pad_hor(m_container, 12, 0);
     lv_obj_set_style_pad_ver(m_container, 0, 0);
 #else
-    // Estilo Glassmorphism translúcido original (Isla Flotante)
+    // Estilo translúcido/frosted/sólido conectado a ThemeEngine
     lv_obj_set_size(m_container, LV_PCT(94), 44);
     lv_obj_align(m_container, LV_ALIGN_TOP_MID, 0, 8);
-    lv_obj_set_style_bg_color(m_container, lv_color_hex(0x1B1E29), 0);
-    lv_obj_set_style_bg_opa(m_container, LV_OPA_70, 0);
-    lv_obj_set_style_border_color(m_container, lv_color_hex(0x3B4252), 0);
+    lv_obj_set_style_bg_color(m_container, lv_color_hex(palette.panel), 0);
+    lv_obj_set_style_bg_opa(m_container, ThemeEngine::getInstance().barOpa(false), 0);
+    lv_obj_set_style_border_color(m_container, lv_color_hex(palette.panelBorder), 0);
     lv_obj_set_style_border_width(m_container, 1, 0);
     lv_obj_set_style_radius(m_container, 14, 0);
     lv_obj_set_style_pad_hor(m_container, 14, 0);
@@ -153,8 +156,65 @@ bool HeaderBar::init(lv_obj_t* parent) {
 #endif
     lv_obj_set_style_shadow_width(m_container, 0, 0);
 
-    // Indicador lateral activo estilo rail limpio (oculto en TopBar)
-    m_railMarker = lv_obj_create(m_container);
+    // Separador horizontal superior para modo SideBar (oculta en TopBar)
+    m_railDivider = lv_obj_create(m_container);
+    lv_obj_remove_flag(m_railDivider, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(m_railDivider, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(m_railDivider, LV_PCT(70), 2);
+    lv_obj_set_style_radius(m_railDivider, 1, 0);
+    lv_obj_set_style_border_width(m_railDivider, 0, 0);
+    lv_obj_set_style_pad_all(m_railDivider, 0, 0);
+#if defined(CONFIG_CBDOS_PROFILE_RED)
+    lv_obj_set_style_bg_color(m_railDivider, lv_color_hex(0x330005), 0);
+#else
+    lv_obj_set_style_bg_color(m_railDivider, lv_color_hex(palette.panelBorder), 0);
+#endif
+    lv_obj_set_style_bg_opa(m_railDivider, LV_OPA_70, 0);
+    lv_obj_add_flag(m_railDivider, LV_OBJ_FLAG_HIDDEN);
+
+    // Separador horizontal inferior para modo SideBar (oculta en TopBar)
+    m_railDividerBottom = lv_obj_create(m_container);
+    lv_obj_remove_flag(m_railDividerBottom, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(m_railDividerBottom, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(m_railDividerBottom, LV_PCT(70), 2);
+    lv_obj_set_style_radius(m_railDividerBottom, 1, 0);
+    lv_obj_set_style_border_width(m_railDividerBottom, 0, 0);
+    lv_obj_set_style_pad_all(m_railDividerBottom, 0, 0);
+#if defined(CONFIG_CBDOS_PROFILE_RED)
+    lv_obj_set_style_bg_color(m_railDividerBottom, lv_color_hex(0x330005), 0);
+#else
+    lv_obj_set_style_bg_color(m_railDividerBottom, lv_color_hex(palette.panelBorder), 0);
+#endif
+    lv_obj_set_style_bg_opa(m_railDividerBottom, LV_OPA_70, 0);
+    lv_obj_add_flag(m_railDividerBottom, LV_OBJ_FLAG_HIDDEN);
+
+    // Zona inferior fija del Rail: acciones de app arriba + Volver siempre al fondo
+    m_railBottomBox = lv_obj_create(m_container);
+    lv_obj_remove_flag(m_railBottomBox, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_bg_opa(m_railBottomBox, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(m_railBottomBox, 0, 0);
+    lv_obj_set_style_pad_all(m_railBottomBox, 0, 0);
+    lv_obj_set_size(m_railBottomBox, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(m_railBottomBox, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(m_railBottomBox, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_add_flag(m_railBottomBox, LV_OBJ_FLAG_HIDDEN);
+
+    // Layout Flex horizontal por defecto (TopBar)
+    lv_obj_set_flex_flow(m_container, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(m_container, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+    // 2. Izquierda (TopBar) / Zona Scrollable de Apps (SideBar)
+    m_leftBox = lv_obj_create(m_container);
+    lv_obj_remove_flag(m_leftBox, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_bg_opa(m_leftBox, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(m_leftBox, 0, 0);
+    lv_obj_set_style_pad_all(m_leftBox, 0, 0);
+    lv_obj_set_size(m_leftBox, LV_SIZE_CONTENT, LV_PCT(100));
+    lv_obj_set_flex_flow(m_leftBox, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(m_leftBox, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+    // Indicador lateral activo estilo rail (hijo de m_leftBox para seguir el scroll de apps)
+    m_railMarker = lv_obj_create(m_leftBox);
     lv_obj_add_flag(m_railMarker, LV_OBJ_FLAG_IGNORE_LAYOUT);
     lv_obj_remove_flag(m_railMarker, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_remove_flag(m_railMarker, LV_OBJ_FLAG_CLICKABLE);
@@ -170,20 +230,6 @@ bool HeaderBar::init(lv_obj_t* parent) {
     lv_obj_set_style_bg_color(m_railMarker, lv_color_hex(palette.accent), 0);
 #endif
     lv_obj_add_flag(m_railMarker, LV_OBJ_FLAG_HIDDEN);
-
-    // Layout Flex horizontal por defecto (TopBar)
-    lv_obj_set_flex_flow(m_container, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(m_container, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-
-    // 2. Izquierda (TopBar) / Bloque Superior (SideBar): Volver, Items dinámicos del Rail, Título
-    m_leftBox = lv_obj_create(m_container);
-    lv_obj_remove_flag(m_leftBox, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_style_bg_opa(m_leftBox, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(m_leftBox, 0, 0);
-    lv_obj_set_style_pad_all(m_leftBox, 0, 0);
-    lv_obj_set_size(m_leftBox, LV_SIZE_CONTENT, LV_PCT(100));
-    lv_obj_set_flex_flow(m_leftBox, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(m_leftBox, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
     m_btnBack = lv_button_create(m_leftBox);
 #if defined(CONFIG_CBDOS_PROFILE_RED)
@@ -524,6 +570,7 @@ void HeaderBar::showBackButton(bool show, ClickCallback onBack, ClickCallback on
     }
     if (isSideBarLayout()) {
         updateRailActiveState();
+        updateRailBottomVisibility();
     }
 }
 
@@ -644,12 +691,18 @@ void HeaderBar::setRightAction(const char* label, ClickCallback onAction) {
         if (m_labelRightAction) lv_label_set_text(m_labelRightAction, label);
         lv_obj_remove_flag(m_btnRightAction, LV_OBJ_FLAG_HIDDEN);
     }
+    if (isSideBarLayout()) {
+        updateRailBottomVisibility();
+    }
 }
 
 void HeaderBar::clearRightAction() {
     m_onRightActionCb = nullptr;
     if (m_btnRightAction && lv_obj_is_valid(m_btnRightAction)) {
         lv_obj_add_flag(m_btnRightAction, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (isSideBarLayout()) {
+        updateRailBottomVisibility();
     }
 }
 
@@ -945,11 +998,13 @@ void HeaderBar::onThemeChanged(cbdos::theme::ThemeType theme, const cbdos::theme
     if (m_edgePill && lv_obj_is_valid(m_edgePill)) {
         lv_obj_set_style_bg_color(m_edgePill, lv_color_hex(palette.accent), 0);
     }
-    if (isSideBarLayout()) {
-        lv_obj_set_style_bg_color(m_container, lv_color_hex(palette.panel), 0);
-        lv_obj_set_style_border_color(m_container, lv_color_hex(palette.panelBorder), 0);
-        updateRailActiveState();
+    if (m_railDivider && lv_obj_is_valid(m_railDivider)) {
+        lv_obj_set_style_bg_color(m_railDivider, lv_color_hex(palette.panelBorder), 0);
     }
+    if (m_railDividerBottom && lv_obj_is_valid(m_railDividerBottom)) {
+        lv_obj_set_style_bg_color(m_railDividerBottom, lv_color_hex(palette.panelBorder), 0);
+    }
+    setLayoutMode(m_layout, m_viewMode);
 #endif
 }
 
@@ -1132,8 +1187,9 @@ void HeaderBar::applyRailButtonStyle(lv_obj_t* btn, int32_t size, int32_t radius
     lv_color_t activeBorder = lv_color_hex(0xEF4444);
     lv_color_t pressedBg = lv_color_hex(0x330005);
 #else
-    const auto& palette = ThemeEngine::getInstance().getPalette();
-    lv_color_t activeBg = lv_color_hex(palette.panelBorder);
+    auto& te = ThemeEngine::getInstance();
+    const auto& palette = te.getPalette();
+    lv_color_t activeBg = te.colorButtonPressed();
     lv_color_t activeBorder = lv_color_hex(palette.accent);
     lv_color_t pressedBg = lv_color_hex(palette.primary);
 #endif
@@ -1189,14 +1245,11 @@ void HeaderBar::updateRailActiveState() {
     if (m_lblBack && lv_obj_is_valid(m_lblBack)) {
         lv_obj_set_style_text_color(m_lblBack, m_backVisible ? accentCol : dimIconCol, 0);
     }
-    if (!matchedSlot && m_backVisible) {
-        activeBtn = m_btnBack;
-    }
 
     if (m_railMarker && lv_obj_is_valid(m_railMarker)) {
-        if (activeBtn && lv_obj_is_valid(activeBtn) && !lv_obj_has_flag(activeBtn, LV_OBJ_FLAG_HIDDEN)) {
+        if (matchedSlot && activeBtn && lv_obj_is_valid(activeBtn) && !lv_obj_has_flag(activeBtn, LV_OBJ_FLAG_HIDDEN)) {
             lv_obj_update_layout(m_container);
-            int32_t markerY = lv_obj_get_y(m_leftBox) + lv_obj_get_y(activeBtn) + (btnSize - markerH) / 2;
+            int32_t markerY = lv_obj_get_y(activeBtn) + (btnSize - markerH) / 2;
             lv_obj_set_size(m_railMarker, markerW, markerH);
             lv_obj_set_style_radius(m_railMarker, markerW / 2, 0);
             lv_obj_set_pos(m_railMarker, 0, markerY);
@@ -1204,6 +1257,38 @@ void HeaderBar::updateRailActiveState() {
             lv_obj_remove_flag(m_railMarker, LV_OBJ_FLAG_HIDDEN);
         } else {
             lv_obj_add_flag(m_railMarker, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+}
+
+void HeaderBar::updateRailBottomVisibility() {
+    if (!isSideBarLayout()) {
+        if (m_railDividerBottom && lv_obj_is_valid(m_railDividerBottom)) {
+            lv_obj_add_flag(m_railDividerBottom, LV_OBJ_FLAG_HIDDEN);
+        }
+        if (m_railBottomBox && lv_obj_is_valid(m_railBottomBox)) {
+            lv_obj_add_flag(m_railBottomBox, LV_OBJ_FLAG_HIDDEN);
+        }
+        return;
+    }
+
+    const bool rightActionVisible =
+        (m_btnRightAction && lv_obj_is_valid(m_btnRightAction) &&
+         !lv_obj_has_flag(m_btnRightAction, LV_OBJ_FLAG_HIDDEN));
+    const bool anyBottom = m_backVisible || rightActionVisible;
+
+    if (m_railDividerBottom && lv_obj_is_valid(m_railDividerBottom)) {
+        if (anyBottom) {
+            lv_obj_remove_flag(m_railDividerBottom, LV_OBJ_FLAG_HIDDEN);
+        } else {
+            lv_obj_add_flag(m_railDividerBottom, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+    if (m_railBottomBox && lv_obj_is_valid(m_railBottomBox)) {
+        if (anyBottom) {
+            lv_obj_remove_flag(m_railBottomBox, LV_OBJ_FLAG_HIDDEN);
+        } else {
+            lv_obj_add_flag(m_railBottomBox, LV_OBJ_FLAG_HIDDEN);
         }
     }
 }
@@ -1243,7 +1328,7 @@ void HeaderBar::applyRailVisualStyle() {
     if (m_viewMode == ViewMode::Solid) {
         lv_obj_set_style_bg_opa(m_container, LV_OPA_COVER, 0);
     } else {
-        lv_obj_set_style_bg_opa(m_container, overlay ? LV_OPA_90 : LV_OPA_80, 0);
+        lv_obj_set_style_bg_opa(m_container, ThemeEngine::getInstance().barOpa(overlay), 0);
     }
 #endif
 
@@ -1253,51 +1338,94 @@ void HeaderBar::applyRailVisualStyle() {
     lv_obj_set_flex_flow(m_container, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(m_container, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
-    // Orden vertical: [0] Navegación arriba (Volver -> Inicio -> Configuración), [1] Espaciador, [2] Estado, [3] Reloj
-    if (m_leftBox && lv_obj_is_valid(m_leftBox)) {
-        lv_obj_set_size(m_leftBox, LV_PCT(100), LV_SIZE_CONTENT);
-        lv_obj_set_flex_flow(m_leftBox, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_flex_align(m_leftBox, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        lv_obj_set_style_pad_row(m_leftBox, btnGap, 0);
-        lv_obj_move_to_index(m_leftBox, 0);
-    }
-    if (m_railSpacer && lv_obj_is_valid(m_railSpacer)) {
-        lv_obj_remove_flag(m_railSpacer, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_move_to_index(m_railSpacer, 1);
+    // Orden vertical: [0] Reloj arriba, [1] Estado, [2] Raya sup, [3] Apps (scrollable), [4] Raya inf, [5] Bottom fijo (Acciones + Volver al fondo)
+    if (m_centerBox && lv_obj_is_valid(m_centerBox)) {
+        lv_obj_set_size(m_centerBox, LV_PCT(100), LV_SIZE_CONTENT);
+        lv_obj_set_flex_grow(m_centerBox, 0);
+        lv_obj_set_flex_flow(m_centerBox, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(m_centerBox, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_hor(m_centerBox, 0, 0);
+        lv_obj_set_style_pad_ver(m_centerBox, 2, 0);
+        lv_obj_move_to_index(m_centerBox, 0);
     }
     if (m_rightBox && lv_obj_is_valid(m_rightBox)) {
         lv_obj_set_size(m_rightBox, LV_PCT(100), LV_SIZE_CONTENT);
+        lv_obj_set_flex_grow(m_rightBox, 0);
         lv_obj_set_flex_flow(m_rightBox, LV_FLEX_FLOW_ROW_WRAP);
         lv_obj_set_flex_align(m_rightBox, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         lv_obj_set_style_pad_hor(m_rightBox, 4, 0);
         lv_obj_set_style_pad_column(m_rightBox, 6, 0);
         lv_obj_set_style_pad_row(m_rightBox, 4, 0);
-        lv_obj_move_to_index(m_rightBox, 2);
+        lv_obj_move_to_index(m_rightBox, 1);
     }
-    if (m_centerBox && lv_obj_is_valid(m_centerBox)) {
-        lv_obj_set_size(m_centerBox, LV_PCT(100), LV_SIZE_CONTENT);
-        lv_obj_set_flex_flow(m_centerBox, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_flex_align(m_centerBox, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        lv_obj_set_style_pad_hor(m_centerBox, 0, 0);
-        lv_obj_set_style_pad_ver(m_centerBox, 2, 0);
-        lv_obj_move_to_index(m_centerBox, 3);
+    if (m_railDivider && lv_obj_is_valid(m_railDivider)) {
+        lv_obj_set_size(m_railDivider, LV_PCT(70), 2);
+#if defined(CONFIG_CBDOS_PROFILE_RED)
+        lv_obj_set_style_bg_color(m_railDivider, lv_color_hex(0x330005), 0);
+#else
+        lv_obj_set_style_bg_color(m_railDivider, lv_color_hex(palette.panelBorder), 0);
+#endif
+        lv_obj_remove_flag(m_railDivider, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_move_to_index(m_railDivider, 2);
     }
+    if (m_leftBox && lv_obj_is_valid(m_leftBox)) {
+        lv_obj_set_size(m_leftBox, LV_PCT(100), 0);
+        lv_obj_set_flex_grow(m_leftBox, 1);
+        lv_obj_add_flag(m_leftBox, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scroll_dir(m_leftBox, LV_DIR_VER);
+        lv_obj_set_scrollbar_mode(m_leftBox, LV_SCROLLBAR_MODE_OFF);
+        lv_obj_set_flex_flow(m_leftBox, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(m_leftBox, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_row(m_leftBox, btnGap, 0);
+        lv_obj_set_style_pad_ver(m_leftBox, 2, 0);
+        lv_obj_move_to_index(m_leftBox, 3);
+    }
+    if (m_railDividerBottom && lv_obj_is_valid(m_railDividerBottom)) {
+        lv_obj_set_size(m_railDividerBottom, LV_PCT(70), 2);
+#if defined(CONFIG_CBDOS_PROFILE_RED)
+        lv_obj_set_style_bg_color(m_railDividerBottom, lv_color_hex(0x330005), 0);
+#else
+        lv_obj_set_style_bg_color(m_railDividerBottom, lv_color_hex(palette.panelBorder), 0);
+#endif
+        lv_obj_move_to_index(m_railDividerBottom, 4);
+    }
+    if (m_railBottomBox && lv_obj_is_valid(m_railBottomBox)) {
+        lv_obj_set_size(m_railBottomBox, LV_PCT(100), LV_SIZE_CONTENT);
+        lv_obj_set_flex_grow(m_railBottomBox, 0);
+        lv_obj_set_flex_flow(m_railBottomBox, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(m_railBottomBox, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_row(m_railBottomBox, btnGap, 0);
+        lv_obj_move_to_index(m_railBottomBox, 5);
+        if (m_btnRightAction && lv_obj_is_valid(m_btnRightAction)) {
+            if (lv_obj_get_parent(m_btnRightAction) != m_railBottomBox) {
+                lv_obj_set_parent(m_btnRightAction, m_railBottomBox);
+            }
+            lv_obj_move_to_index(m_btnRightAction, 0);
+        }
+        if (m_btnBack && lv_obj_is_valid(m_btnBack)) {
+            if (lv_obj_get_parent(m_btnBack) != m_railBottomBox) {
+                lv_obj_set_parent(m_btnBack, m_railBottomBox);
+            }
+            lv_obj_move_to_index(m_btnBack, 1);
+            if (m_lblBack && lv_obj_is_valid(m_lblBack)) {
+                lv_label_set_text(m_lblBack, LV_SYMBOL_LEFT);
+                lv_obj_set_style_text_font(m_lblBack, iconFont, 0);
+            }
+        }
+    }
+    if (m_railSpacer && lv_obj_is_valid(m_railSpacer)) {
+        lv_obj_add_flag(m_railSpacer, LV_OBJ_FLAG_HIDDEN);
+    }
+    updateRailBottomVisibility();
 
     if (m_labelTitle && lv_obj_is_valid(m_labelTitle)) {
         lv_obj_add_flag(m_labelTitle, LV_OBJ_FLAG_HIDDEN);
-    }
-    if (m_btnBack && lv_obj_is_valid(m_btnBack)) {
-        lv_obj_move_to_index(m_btnBack, 0);
-        if (m_lblBack && lv_obj_is_valid(m_lblBack)) {
-            lv_label_set_text(m_lblBack, LV_SYMBOL_LEFT);
-            lv_obj_set_style_text_font(m_lblBack, iconFont, 0);
-        }
     }
     const int32_t railIconPx = std::max<int32_t>(20, (btnSize * 60) / 100);
     for (size_t i = 0; i < m_railSlots.size(); ++i) {
         auto& slot = m_railSlots[i];
         if (slot.btn && lv_obj_is_valid(slot.btn)) {
-            lv_obj_move_to_index(slot.btn, static_cast<int32_t>(i + 1));
+            lv_obj_move_to_index(slot.btn, static_cast<int32_t>(i));
             lv_obj_remove_flag(slot.btn, LV_OBJ_FLAG_HIDDEN);
             if (slot.iconImg && lv_obj_is_valid(slot.iconImg)) {
                 lv_image_set_scale(slot.iconImg, (railIconPx * 256) / 48);
@@ -1383,6 +1511,15 @@ void HeaderBar::setLayoutMode(HeaderLayoutResolved layout, ViewMode mode) {
     if (m_overlayBackdrop && lv_obj_is_valid(m_overlayBackdrop)) {
         lv_obj_add_flag(m_overlayBackdrop, LV_OBJ_FLAG_HIDDEN);
     }
+    if (m_railDivider && lv_obj_is_valid(m_railDivider)) {
+        lv_obj_add_flag(m_railDivider, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (m_railDividerBottom && lv_obj_is_valid(m_railDividerBottom)) {
+        lv_obj_add_flag(m_railDividerBottom, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (m_railBottomBox && lv_obj_is_valid(m_railBottomBox)) {
+        lv_obj_add_flag(m_railBottomBox, LV_OBJ_FLAG_HIDDEN);
+    }
     if (m_railMarker && lv_obj_is_valid(m_railMarker)) {
         lv_obj_add_flag(m_railMarker, LV_OBJ_FLAG_HIDDEN);
     }
@@ -1403,11 +1540,26 @@ void HeaderBar::setLayoutMode(HeaderLayoutResolved layout, ViewMode mode) {
     lv_obj_set_flex_align(m_container, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
     if (m_leftBox && lv_obj_is_valid(m_leftBox)) {
+        lv_obj_remove_flag(m_leftBox, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_flex_grow(m_leftBox, 0);
         lv_obj_set_size(m_leftBox, LV_SIZE_CONTENT, LV_PCT(100));
         lv_obj_set_flex_flow(m_leftBox, LV_FLEX_FLOW_ROW);
         lv_obj_set_flex_align(m_leftBox, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         lv_obj_set_style_pad_row(m_leftBox, 0, 0);
+        lv_obj_set_style_pad_ver(m_leftBox, 0, 0);
         lv_obj_move_to_index(m_leftBox, 0);
+    }
+    if (m_btnBack && lv_obj_is_valid(m_btnBack) && m_leftBox && lv_obj_is_valid(m_leftBox)) {
+        if (lv_obj_get_parent(m_btnBack) != m_leftBox) {
+            lv_obj_set_parent(m_btnBack, m_leftBox);
+        }
+        lv_obj_move_to_index(m_btnBack, 0);
+    }
+    if (m_btnRightAction && lv_obj_is_valid(m_btnRightAction) && m_rightBox && lv_obj_is_valid(m_rightBox)) {
+        if (lv_obj_get_parent(m_btnRightAction) != m_rightBox) {
+            lv_obj_set_parent(m_btnRightAction, m_rightBox);
+        }
+        lv_obj_move_to_index(m_btnRightAction, 0);
     }
     if (m_centerBox && lv_obj_is_valid(m_centerBox)) {
         lv_obj_set_size(m_centerBox, LV_SIZE_CONTENT, LV_PCT(100));
@@ -1488,8 +1640,10 @@ void HeaderBar::setLayoutMode(HeaderLayoutResolved layout, ViewMode mode) {
     lv_obj_set_style_pad_hor(m_container, 12, 0);
     lv_obj_set_style_pad_ver(m_container, 0, 0);
 #else
-    lv_obj_set_style_bg_color(m_container, lv_color_hex(0x1B1E29), 0);
-    lv_obj_set_style_border_color(m_container, lv_color_hex(0x3B4252), 0);
+    auto& te = ThemeEngine::getInstance();
+    const auto& palette = te.getPalette();
+    lv_obj_set_style_bg_color(m_container, lv_color_hex(palette.panel), 0);
+    lv_obj_set_style_border_color(m_container, lv_color_hex(palette.panelBorder), 0);
     lv_obj_set_style_border_width(m_container, 1, 0);
     lv_obj_set_style_pad_hor(m_container, 14, 0);
     lv_obj_set_style_pad_ver(m_container, 0, 0);
@@ -1503,7 +1657,7 @@ void HeaderBar::setLayoutMode(HeaderLayoutResolved layout, ViewMode mode) {
         lv_obj_set_size(m_container, LV_PCT(94), barHeight);
         lv_obj_align(m_container, LV_ALIGN_TOP_MID, 0, landscape ? 4 : 8);
         lv_obj_set_style_radius(m_container, landscape ? 8 : 14, 0);
-        lv_obj_set_style_bg_opa(m_container, LV_OPA_70, 0);
+        lv_obj_set_style_bg_opa(m_container, te.barOpa(false), 0);
         lv_obj_set_style_border_side(m_container, LV_BORDER_SIDE_FULL, 0);
     }
 #endif
