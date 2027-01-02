@@ -18,6 +18,7 @@ struct KeyboardOptions {
     bool autoCloseOnSubmit = true;
     std::function<void(const char*)> onSubmit = nullptr;
     lv_obj_t* nextFocusTarget = nullptr;
+    std::function<void(bool visible, int32_t height)> onVisibilityChanged = nullptr;
 };
 
 class UIManager {
@@ -47,7 +48,7 @@ public:
     void showNotification(const char* message, uint32_t durationMs = 3000);
     static void showToast(const char* message, uint32_t durationMs = 2500) { getInstance().showNotification(message, durationMs); }
     static void attachKeyboard(lv_obj_t* ta, const KeyboardOptions& opts = {});
-    static void openKeyboard(lv_obj_t* ta);
+    static void openKeyboard(lv_obj_t* ta, bool forceVirtual = false);
     static void closeKeyboard();
     static lv_obj_t* getActiveKeyboard();
 

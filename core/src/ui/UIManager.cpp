@@ -342,14 +342,25 @@ lv_obj_t* UIManager::getActiveKeyboard() {
                : nullptr;
 }
 
+static bool s_forceVirtualKb = false;
+
 void UIManager::closeKeyboard() {
+    lv_obj_t* prevTa = nullptr;
     if (s_activeKeyboard && lv_obj_is_valid(s_activeKeyboard)) {
+        prevTa = lv_keyboard_get_textarea(s_activeKeyboard);
         lv_keyboard_set_textarea(s_activeKeyboard, nullptr);
         lv_obj_add_flag(s_activeKeyboard, LV_OBJ_FLAG_HIDDEN);
     } else {
         s_activeKeyboard = nullptr;
     }
     UIManager::getInstance().getHeaderBar().setEdgeHandleVisible(true);
+    if (prevTa && lv_obj_is_valid(prevTa)) {
+        if (const auto* opts = findKbOptions(prevTa)) {
+            if (opts->onVisibilityChanged) {
+                opts->onVisibilityChanged(false, 0);
+            }
+        }
+    }
 }
 
 static void kb_event_cb(lv_event_t* ev) {
@@ -390,14 +401,27 @@ static void ta_event_cb(lv_event_t* e) {
     lv_obj_t* targetTa = (lv_obj_t*)lv_event_get_target(e);
 
     if (code == LV_EVENT_FOCUSED || code == LV_EVENT_CLICKED) {
-        if (cbdos::input::hasPhysicalKeyboard()) {
+        const bool forceVirtual = s_forceVirtualKb;
+        s_forceVirtualKb = false;
+
+        if (!forceVirtual && cbdos::input::hasPhysicalKeyboard()) {
             if (s_activeKeyboard && lv_obj_is_valid(s_activeKeyboard)) {
+                lv_obj_t* prevTa = lv_keyboard_get_textarea(s_activeKeyboard);
+                lv_keyboard_set_textarea(s_activeKeyboard, nullptr);
                 lv_obj_add_flag(s_activeKeyboard, LV_OBJ_FLAG_HIDDEN);
+                if (prevTa && lv_obj_is_valid(prevTa)) {
+                    if (const auto* prevOpts = findKbOptions(prevTa)) {
+                        if (prevOpts->onVisibilityChanged) {
+                            prevOpts->onVisibilityChanged(false, 0);
+                        }
+                    }
+                }
             }
             lv_obj_scroll_to_view(targetTa, LV_ANIM_ON);
             return;
         }
 
+        lv_obj_t* prevTa = nullptr;
         const UiMetrics metrics = UiMetrics::current();
         if (!s_activeKeyboard || !lv_obj_is_valid(s_activeKeyboard)) {
             lv_obj_t* topLayer = lv_layer_top();
@@ -415,8 +439,17 @@ static void ta_event_cb(lv_event_t* e) {
             lv_obj_add_event_cb(s_activeKeyboard, kb_event_cb, LV_EVENT_CANCEL, NULL);
             lv_obj_add_event_cb(s_activeKeyboard, kb_event_cb, LV_EVENT_DELETE, NULL);
         } else {
+            prevTa = lv_keyboard_get_textarea(s_activeKeyboard);
             lv_obj_remove_flag(s_activeKeyboard, LV_OBJ_FLAG_HIDDEN);
             lv_obj_move_to_index(s_activeKeyboard, -1);
+        }
+
+        if (prevTa && prevTa != targetTa && lv_obj_is_valid(prevTa)) {
+            if (const auto* prevOpts = findKbOptions(prevTa)) {
+                if (prevOpts->onVisibilityChanged) {
+                    prevOpts->onVisibilityChanged(false, 0);
+                }
+            }
         }
 
         auto& uiMgr = UIManager::getInstance();
@@ -429,9 +462,15 @@ static void ta_event_cb(lv_event_t* e) {
         int32_t reservedW = hdr.getReservedWidth();
         int32_t availW = std::max<int32_t>(160, static_cast<int32_t>(metrics.width) - reservedW);
         int32_t kbW = std::min<int32_t>(metrics.keyboardMaxWidth(), availW);
-        lv_obj_set_size(s_activeKeyboard, kbW, metrics.keyboardHeight());
+        int32_t kbH = metrics.keyboardHeight();
+        lv_obj_set_size(s_activeKeyboard, kbW, kbH);
         lv_obj_align(s_activeKeyboard, LV_ALIGN_BOTTOM_MID, reservedW / 2, 0);
         lv_keyboard_set_textarea(s_activeKeyboard, targetTa);
+        if (const auto* opts = findKbOptions(targetTa)) {
+            if (opts->onVisibilityChanged) {
+                opts->onVisibilityChanged(true, kbH);
+            }
+        }
         lv_obj_scroll_to_view(targetTa, LV_ANIM_ON);
     } else if (code == LV_EVENT_DELETE) {
         eraseKbOptions(targetTa);
@@ -455,8 +494,9 @@ void UIManager::attachKeyboard(lv_obj_t* ta, const KeyboardOptions& opts) {
     lv_obj_add_event_cb(ta, ta_event_cb, LV_EVENT_DELETE, NULL);
 }
 
-void UIManager::openKeyboard(lv_obj_t* ta) {
+void UIManager::openKeyboard(lv_obj_t* ta, bool forceVirtual) {
     if (!ta || !lv_obj_is_valid(ta)) return;
+    s_forceVirtualKb = forceVirtual;
     lv_obj_send_event(ta, LV_EVENT_FOCUSED, NULL);
 }
 
