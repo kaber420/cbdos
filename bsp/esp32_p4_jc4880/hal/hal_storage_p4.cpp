@@ -165,11 +165,9 @@ public:
 
         sdmmc_host_t host = SDMMC_HOST_DEFAULT();
         host.slot = SDMMC_HOST_SLOT_0;
-        host.max_freq_khz = 10000; // 10 MHz para máxima compatibilidad con SDHC/SDXC
 
         // Slot 0 nativo en ESP32-P4 mapeado a Device Tree
         sdmmc_slot_config_t slot_config = SDMMC_SLOT_CONFIG_DEFAULT();
-        slot_config.width = 4;
         slot_config.flags |= SDMMC_SLOT_FLAG_INTERNAL_PULLUP;
         slot_config.clk = static_cast<gpio_num_t>(cbdos::board::sdcard::PIN_CLK);
         slot_config.cmd = static_cast<gpio_num_t>(cbdos::board::sdcard::PIN_CMD);
@@ -178,13 +176,30 @@ public:
         slot_config.d2  = static_cast<gpio_num_t>(cbdos::board::sdcard::PIN_D2);
         slot_config.d3  = static_cast<gpio_num_t>(cbdos::board::sdcard::PIN_D3);
 
-        ESP_LOGI(TAG, "Intentando montar MicroSD (Slot 0, 4-bit) en %s...", SD_MOUNT_POINT);
-        esp_err_t ret = esp_vfs_fat_sdmmc_mount(SD_MOUNT_POINT, &host, &slot_config, &mount_config, &s_cardHandle);
+        struct SdMountAttempt {
+            int freqKhz;
+            uint8_t width;
+        };
+        const SdMountAttempt attempts[] = {
+            {40000, 4}, // 40 MHz High Speed 4-bit
+            {20000, 4}, // 20 MHz Default Speed 4-bit
+            {10000, 4}, // 10 MHz Conservador 4-bit
+            {10000, 1}, // 10 MHz Fallback 1-bit
+        };
 
-        if (ret != ESP_OK) {
-            ESP_LOGW(TAG, "Fallo montaje 4-bit (0x%x: %s), reintentando en modo 1-bit...", ret, esp_err_to_name(ret));
-            slot_config.width = 1;
+        esp_err_t ret = ESP_FAIL;
+        for (const auto& attempt : attempts) {
+            host.max_freq_khz = attempt.freqKhz;
+            slot_config.width = attempt.width;
+            s_cardHandle = nullptr;
+            ESP_LOGI(TAG, "Intentando montar MicroSD (Slot 0, %u-bit @ %d MHz) en %s...",
+                     (unsigned)attempt.width, attempt.freqKhz / 1000, SD_MOUNT_POINT);
             ret = esp_vfs_fat_sdmmc_mount(SD_MOUNT_POINT, &host, &slot_config, &mount_config, &s_cardHandle);
+            if (ret == ESP_OK && s_cardHandle != nullptr) {
+                break;
+            }
+            ESP_LOGW(TAG, "Fallo montaje %u-bit @ %d MHz (0x%x: %s)",
+                     (unsigned)attempt.width, attempt.freqKhz / 1000, ret, esp_err_to_name(ret));
         }
 
         if (ret == ESP_OK && s_cardHandle != nullptr) {
