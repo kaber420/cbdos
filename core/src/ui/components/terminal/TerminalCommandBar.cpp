@@ -17,18 +17,23 @@ static const QuickKey s_quickKeys[] = {
     {"TAB", "\t", 1},
     {"^C", "\x03", 1},
     {"^D", "\x04", 1},
-    {"↑", "\x1B[A", 3},
-    {"↓", "\x1B[B", 3},
-    {"←", "\x1B[D", 3},
-    {"→", "\x1B[C", 3},
+    {"^L", "\x0C", 1},
+    {LV_SYMBOL_UP, "\x1B[A", 3},
+    {LV_SYMBOL_DOWN, "\x1B[B", 3},
+    {LV_SYMBOL_LEFT, "\x1B[D", 3},
+    {LV_SYMBOL_RIGHT, "\x1B[C", 3},
     {"ENTER", "\r", 1},
     {"SPACE", " ", 1}
 };
 
-bool TerminalCommandBar::create(lv_obj_t* parent, SendCommandCallback onSendCmd, SendRawCallback onSendRaw) {
+bool TerminalCommandBar::create(lv_obj_t* parent,
+                                SendCommandCallback onSendCmd,
+                                SendRawCallback onSendRaw,
+                                KeyboardVisibilityCallback onKbVisibility) {
     if (!parent) return false;
     m_onSendCmd = onSendCmd;
     m_onSendRaw = onSendRaw;
+    m_onKbVisibility = onKbVisibility;
 
     m_container = lv_obj_create(parent);
     lv_obj_set_size(m_container, LV_PCT(100), LV_SIZE_CONTENT);
@@ -68,6 +73,16 @@ bool TerminalCommandBar::create(lv_obj_t* parent, SendCommandCallback onSendCmd,
     lv_obj_center(m_lblEcho);
     lv_obj_add_event_cb(m_btnEcho, echoToggleBtnCb, LV_EVENT_CLICKED, this);
 
+    m_btnRaw = lv_button_create(quickRow);
+    DefaultTheme::applyButton(m_btnRaw, 6);
+    lv_obj_set_size(m_btnRaw, 68, 28);
+    lv_obj_set_style_bg_color(m_btnRaw, lv_palette_main(LV_PALETTE_GREY), 0);
+    m_lblRaw = lv_label_create(m_btnRaw);
+    lv_label_set_text(m_lblRaw, "Raw: OFF");
+    lv_obj_set_style_text_font(m_lblRaw, &lv_font_montserrat_12, 0);
+    lv_obj_center(m_lblRaw);
+    lv_obj_add_event_cb(m_btnRaw, rawToggleBtnCb, LV_EVENT_CLICKED, this);
+
     for (const auto& qk : s_quickKeys) {
         lv_obj_t* btn = lv_button_create(quickRow);
         DefaultTheme::applyButton(btn, 6);
@@ -98,6 +113,8 @@ bool TerminalCommandBar::create(lv_obj_t* parent, SendCommandCallback onSendCmd,
     lv_textarea_set_one_line(m_inputCmd, true);
     lv_textarea_set_placeholder_text(m_inputCmd, "Comando...");
     lv_obj_set_style_text_font(m_inputCmd, &lv_font_montserrat_12, 0);
+    lv_obj_add_event_cb(m_inputCmd, inputChangedCb, LV_EVENT_VALUE_CHANGED, this);
+    lv_obj_add_event_cb(m_inputCmd, inputReadyCb, LV_EVENT_READY, this);
 
     m_btnSend = lv_button_create(inputRow);
     DefaultTheme::applyButton(m_btnSend, 8);
@@ -115,23 +132,60 @@ bool TerminalCommandBar::create(lv_obj_t* parent, SendCommandCallback onSendCmd,
     lv_obj_center(lblKb);
     lv_obj_add_event_cb(m_btnToggleKb, kbToggleBtnCb, LV_EVENT_CLICKED, this);
 
-    // Teclado Virtual
+    // Teclado Virtual (permanece abierto para sesiones interactivas)
     UIManager::attachKeyboard(m_inputCmd, {
-        .autoCloseOnSubmit = true,
+        .autoCloseOnSubmit = false,
         .onSubmit = [this](const char*) {
             this->executeCommand();
+        },
+        .onVisibilityChanged = [this](bool visible, int32_t height) {
+            if (m_onKbVisibility) m_onKbVisibility(visible, height);
         }
     });
 
     return true;
 }
 
+void TerminalCommandBar::setRawMode(bool enabled) {
+    m_rawMode = enabled;
+    if (m_btnRaw && m_lblRaw) {
+        lv_obj_set_style_bg_color(m_btnRaw,
+            enabled ? lv_palette_main(LV_PALETTE_GREEN) : lv_palette_main(LV_PALETTE_GREY), 0);
+        lv_label_set_text(m_lblRaw, enabled ? "Raw: ON" : "Raw: OFF");
+    }
+    if (m_inputCmd) {
+        m_suppressValueChange = true;
+        if (enabled) {
+            lv_textarea_set_placeholder_text(m_inputCmd, "Raw (tecla a tecla)...");
+            lv_textarea_set_text(m_inputCmd, " ");
+            m_rawPrevText = " ";
+        } else {
+            lv_textarea_set_placeholder_text(m_inputCmd, "Comando...");
+            lv_textarea_set_text(m_inputCmd, "");
+            m_rawPrevText.clear();
+        }
+        m_suppressValueChange = false;
+    }
+}
+
 void TerminalCommandBar::executeCommand() {
     if (!m_inputCmd) return;
+    if (m_rawMode) {
+        if (m_onSendRaw) {
+            m_onSendRaw("\r", 1);
+        }
+        m_suppressValueChange = true;
+        lv_textarea_set_text(m_inputCmd, " ");
+        m_rawPrevText = " ";
+        m_suppressValueChange = false;
+        return;
+    }
     const char* txt = lv_textarea_get_text(m_inputCmd);
     if (txt && strlen(txt) > 0 && m_onSendCmd) {
         m_onSendCmd(txt, m_lineEnding, m_localEcho);
+        m_suppressValueChange = true;
         lv_textarea_set_text(m_inputCmd, "");
+        m_suppressValueChange = false;
     }
 }
 
@@ -161,6 +215,50 @@ void TerminalCommandBar::echoToggleBtnCb(lv_event_t* e) {
     }
 }
 
+void TerminalCommandBar::rawToggleBtnCb(lv_event_t* e) {
+    auto* self = static_cast<TerminalCommandBar*>(lv_event_get_user_data(e));
+    if (!self) return;
+    self->setRawMode(!self->m_rawMode);
+}
+
+void TerminalCommandBar::inputChangedCb(lv_event_t* e) {
+    auto* self = static_cast<TerminalCommandBar*>(lv_event_get_user_data(e));
+    if (!self || !self->m_rawMode || self->m_suppressValueChange || !self->m_inputCmd) return;
+
+    const char* txt = lv_textarea_get_text(self->m_inputCmd);
+    std::string cur = txt ? txt : "";
+    const std::string& prev = self->m_rawPrevText;
+
+    if (cur.size() > prev.size() && cur.rfind(prev, 0) == 0) {
+        std::string added = cur.substr(prev.size());
+        if (self->m_onSendRaw && !added.empty()) {
+            self->m_onSendRaw(added.data(), added.size());
+        }
+    } else if (cur.size() < prev.size()) {
+        size_t deleted = prev.size() - cur.size();
+        if (self->m_onSendRaw) {
+            for (size_t i = 0; i < deleted; ++i) {
+                self->m_onSendRaw("\x7f", 1);
+            }
+        }
+    }
+
+    // Mantener el centinela " " para detectar backspace incluso con linea vacia
+    self->m_suppressValueChange = true;
+    lv_textarea_set_text(self->m_inputCmd, " ");
+    self->m_rawPrevText = " ";
+    self->m_suppressValueChange = false;
+}
+
+void TerminalCommandBar::inputReadyCb(lv_event_t* e) {
+    auto* self = static_cast<TerminalCommandBar*>(lv_event_get_user_data(e));
+    if (!self) return;
+    // Evitar doble envío cuando el teclado virtual ya llama onSubmit desde kb_event_cb
+    if (UIManager::getActiveKeyboard() == nullptr) {
+        self->executeCommand();
+    }
+}
+
 void TerminalCommandBar::sendBtnCb(lv_event_t* e) {
     auto* self = static_cast<TerminalCommandBar*>(lv_event_get_user_data(e));
     if (self) self->executeCommand();
@@ -172,7 +270,7 @@ void TerminalCommandBar::kbToggleBtnCb(lv_event_t* e) {
     if (UIManager::getActiveKeyboard() != nullptr) {
         UIManager::closeKeyboard();
     } else {
-        UIManager::openKeyboard(self->m_inputCmd);
+        UIManager::openKeyboard(self->m_inputCmd, true);
     }
 }
 

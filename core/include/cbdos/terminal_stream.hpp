@@ -8,6 +8,7 @@ namespace cbdos {
 namespace terminal {
 
 enum class StreamType {
+    LocalShell,
     Serial,
     Ssh
 };

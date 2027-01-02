@@ -23,7 +23,7 @@ inline const char* tr(Key id) {
             case Key::APP_TERMINAL: return "Terminal";
             case Key::TERM_TITLE: return "Universal Terminal";
             case Key::TERM_MODE: return "Mode:";
-            case Key::TERM_MODE_UART: return "UART / USB Serial\nRemote SSH (Wi-Fi)";
+            case Key::TERM_MODE_UART: return "Local Shell (CBDos)\nUART / USB Serial\nRemote SSH (Wi-Fi)";
             default: break;
         }
     }
@@ -31,7 +31,7 @@ inline const char* tr(Key id) {
         case Key::APP_TERMINAL: return "Terminal";
         case Key::TERM_TITLE: return "Terminal Universal";
         case Key::TERM_MODE: return "Modo:";
-        case Key::TERM_MODE_UART: return "UART / USB Serie\nSSH Remoto (Wi-Fi)";
+        case Key::TERM_MODE_UART: return "Shell Local (CBDos)\nUART / USB Serie\nSSH Remoto (Wi-Fi)";
         default: break;
     }
     return "";

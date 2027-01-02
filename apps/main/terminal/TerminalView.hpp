@@ -1,5 +1,6 @@
 #pragma once
 #include "BaseView.hpp"
+#include "LocalShellStreamAdapter.hpp"
 #include "SerialStreamAdapter.hpp"
 #include "SshStreamAdapter.hpp"
 #include "components/terminal/TerminalDisplay.hpp"
@@ -29,9 +30,15 @@ private:
     void createModeSelector(lv_obj_t* parent);
     void switchMode(cbdos::terminal::StreamType mode);
     void pumpActiveStream();
+    void syncSerialRxTimer();
+    void scheduleAsyncPump();
+    void scheduleAsyncHotplug();
+    void handleHotplugOnUiThread();
+    void handleShellHandoffOnUiThread(const std::string& cmd);
+    void openSshConnectModal();
 
     static void modeChangedCb(lv_event_t* e);
-    static void timerPollCb(lv_timer_t* timer);
+    static void serialRxTimerCb(lv_timer_t* timer);
 
     // Componentes Modulares
     TerminalDisplay m_display;
@@ -41,6 +48,7 @@ private:
     SshConnectModal m_sshModal;
 
     // Adaptadores de Flujo
+    cbdos::terminal::LocalShellStreamAdapter m_localShellStream;
     cbdos::terminal::SerialStreamAdapter m_serialStream;
     cbdos::terminal::SshStreamAdapter m_sshStream;
     cbdos::terminal::ITerminalStream* m_activeStream = nullptr;
@@ -48,9 +56,12 @@ private:
     // Widgets de Selección de Modo
     lv_obj_t* m_modeRow = nullptr;
     lv_obj_t* m_ddMode = nullptr;
-    lv_timer_t* m_pollTimer = nullptr;
+    lv_timer_t* m_serialRxTimer = nullptr;
 
-    std::atomic<bool> m_portsDirty{false};
+    bool m_visible = false;
+    std::shared_ptr<std::atomic<bool>> m_alive;
+    std::atomic<bool> m_rxScheduled{false};
+    std::atomic<bool> m_portsScheduled{false};
     std::string m_lastSshHost;
 };
 } // namespace ui

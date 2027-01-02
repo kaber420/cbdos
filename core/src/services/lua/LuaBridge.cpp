@@ -23,6 +23,7 @@ void LuaBridge::registerAll(lua_State* L) {
     registerHttpAPI(L);
     registerVaultAPI(L);
     registerJsonAPI(L);
+    registerShellAPI(L);
 
     // Guardar tabla como global "cbdos"
     lua_setglobal(L, "cbdos");
@@ -49,6 +50,9 @@ void LuaBridge::registerAll(lua_State* L) {
     lua_getglobal(L, "cbdos");
     lua_getfield(L, -1, "json");
     lua_setglobal(L, "json");
+    lua_getglobal(L, "cbdos");
+    lua_getfield(L, -1, "shell");
+    lua_setglobal(L, "shell");
 
     printf("[LuaBridge] Bindings registrados.\\n");
 }

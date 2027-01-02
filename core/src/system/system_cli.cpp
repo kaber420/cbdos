@@ -1,4 +1,5 @@
 #include "cbdos/system_cli.hpp"
+#include "cbdos/shell.hpp"
 #include "cbdos/system.hpp"
 #include "cbdos/board_identity.hpp"
 #include "cbdos/camera.hpp"
@@ -657,9 +658,8 @@ static void cmdRtc(const std::string& args, const CommandContext& ctx) {
     ctx.write("[RTC] Uso: rtc [status|sync|set <epoch>]\n");
 }
 
-static void cmdHelp(const std::string& args, const CommandContext& ctx) {
-    (void)args;
-    const char* helpText =
+static const char* legacyHelpText() {
+    return
         "=== Comandos del Sistema CyBerDeck OS ===\n"
         "  status [-c N] [-i T]   Métricas globales (CPU Temp, RAM, PSRAM, Uptime)\n"
         "  info                   Identidad del firmware y hardware\n"
@@ -672,13 +672,42 @@ static void cmdHelp(const std::string& args, const CommandContext& ctx) {
         "  layout [auto|top|docked|overlay]  Cambiar barra del sistema en caliente\n"
         "  cam [i2c|probe|status|test]       Diagnostico y prueba real de camara\n"
         "  rtc [status|sync|set <epoch>]     Estado, lectura y ajuste del reloj RTC\n"
-        "  lua: <expresión>       Ejecutar script o expresión Lua (ej: lua: return 21 * 2)\n"
-        "  help / ?               Mostrar este manual de comandos\n"
+        "  lua <código>           Ejecutar script o expresión Lua (ej: lua return 21 * 2)\n"
         "Flags opcionales:\n"
         "  -c <N>       Cantidad de iteraciones (default: 1)\n"
         "  -i <T>       Intervalo entre muestras (ms o s, ej: 50ms, 1s, mín 10ms)\n"
         "  -t <T>       Timeout máximo de respuesta para pruebas de radio/red\n";
-    if (ctx.write) ctx.write(helpText);
+}
+
+static bool dispatchLegacyOnly(const std::string& line, const CommandContext& ctx) {
+    std::string trimmed = trimString(line);
+    if (trimmed.empty()) return false;
+
+    for (const auto& reg : s_commands) {
+        bool match = false;
+        std::string args;
+        if (trimmed == reg.prefix) {
+            match = true;
+            args = "";
+        } else if (trimmed.rfind(reg.prefix + " ", 0) == 0) {
+            match = true;
+            args = trimString(trimmed.substr(reg.prefix.size() + 1));
+        } else if (trimmed.rfind(reg.prefix + ":", 0) == 0) {
+            match = true;
+            args = trimString(trimmed.substr(reg.prefix.size() + 1));
+        }
+
+        if (match) {
+            reg.handler(args, ctx);
+            return true;
+        }
+    }
+    return false;
+}
+
+static void cmdHelp(const std::string& args, const CommandContext& ctx) {
+    (void)args;
+    if (ctx.write) ctx.write(legacyHelpText());
 }
 
 void init() {
@@ -698,8 +727,6 @@ void init() {
     registerCommand("sys: uptime", cmdUptime);
     registerCommand("uptime", cmdUptime);
     registerCommand("sys: help", cmdHelp);
-    registerCommand("help", cmdHelp);
-    registerCommand("?", cmdHelp);
     registerCommand("lua", cmdLua);
     registerCommand("ui: layout", cmdLayout);
     registerCommand("layout", cmdLayout);
@@ -717,6 +744,21 @@ void init() {
 #if CBDOS_FEATURE_SDR
     cbdos::sdr::registerSdrCliCommands();
 #endif
+
+    // Integrar motor de Shell agnóstico manteniendo compatibilidad total con cbdos::cli
+    auto& shell = cbdos::shell::ShellEngine::getInstance();
+    shell.init();
+    shell.setLegacyCliFallback([](const std::string& line,
+                                  const cbdos::shell::OutputWriter& out,
+                                  const cbdos::shell::AbortCheck& abort) -> bool {
+        CommandContext legacyCtx;
+        legacyCtx.write = out;
+        legacyCtx.isAborted = abort;
+        return dispatchLegacyOnly(line, legacyCtx);
+    });
+    shell.setLegacyHelpProvider([]() -> std::string {
+        return legacyHelpText();
+    });
 }
 
 void dispatch(const std::string& line, const CommandContext& ctx) {
@@ -747,31 +789,13 @@ void dispatch(const std::string& line, const CommandContext& ctx) {
         return;
     }
 
-    // 3. Comandos registrados (prefijos o coincidencia exacta)
-    for (const auto& reg : s_commands) {
-        bool match = false;
-        std::string args;
-        if (trimmed == reg.prefix) {
-            match = true;
-            args = "";
-        } else if (trimmed.rfind(reg.prefix + " ", 0) == 0) {
-            match = true;
-            args = trimString(trimmed.substr(reg.prefix.size() + 1));
-        } else if (trimmed.rfind(reg.prefix + ":", 0) == 0) {
-            match = true;
-            args = trimString(trimmed.substr(reg.prefix.size() + 1));
-        }
-
-        if (match) {
-            reg.handler(args, ctx);
-            return;
-        }
-    }
-
-    // 4. Comando no reconocido (reemplazo determinista del fallback ciego)
-    char errBuf[160];
-    snprintf(errBuf, sizeof(errBuf), "[SYS] Comando desconocido: \"%.64s\". Escribe 'help' o '?' para ver la lista de comandos.\n", trimmed.c_str());
-    if (ctx.write) ctx.write(errBuf);
+    // 3. Ejecutar a través de ShellEngine (built-ins, scripts, pipes, redirección + fallback legacy)
+    auto& shell = cbdos::shell::ShellEngine::getInstance();
+    cbdos::shell::ShellContext shellCtx;
+    shellCtx.writeOut = ctx.write;
+    shellCtx.writeErr = ctx.write;
+    shellCtx.isAborted = ctx.isAborted;
+    shell.executeLine(shell.getDefaultSession(), trimmed, shellCtx);
 }
 
 } // namespace cli
