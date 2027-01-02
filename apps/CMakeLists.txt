@@ -20,6 +20,7 @@ set(APPS_SRCS
     "settings/pages/TimeConfigView.cpp"
     "settings/pages/SecurityConfigView.cpp"
     "settings/pages/WallpaperConfigView.cpp"
+    "settings/pages/WallpaperEditorView.cpp"
     "settings/pages/ShellConfigView.cpp"
     "settings/pages/PermissionsConfigView.cpp"
     "settings/pages/TaskManagerView.cpp"

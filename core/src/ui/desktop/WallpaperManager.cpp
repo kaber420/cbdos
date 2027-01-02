@@ -1,91 +1,712 @@
 #include "WallpaperManager.h"
 #include "../components/AnimatedWallpaper.hpp"
-#include "cbdos/memory.hpp"
+#include "cbdos/display.hpp"
 #include "cbdos/log.hpp"
+#include "cbdos/memory.hpp"
 #include "cbdos/persistence.hpp"
+#include "cbdos/storage.hpp"
 #include "cbdos_build_profile.h"
-#include <cstdio>
-#include <cstring>
-#include <cstdlib>
+#if __has_include(<src/image/lv_image_decoder_private.h>)
+#include <src/image/lv_image_decoder_private.h>
+#elif __has_include(<src/draw/lv_image_decoder_private.h>)
+#include <src/draw/lv_image_decoder_private.h>
+#endif
 
-#if defined(ARDUINO)
-#include <SD.h>
-#include <LittleFS.h>
-#ifndef lv_fs_spi_lock
-#define lv_fs_spi_lock() do{}while(0)
-#define lv_fs_spi_unlock() do{}while(0)
-#endif
-#endif
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+namespace {
 
 static const char* TAG = "Wallpaper";
-static const size_t WALLPAPER_WIDTH = 320;
-static const size_t WALLPAPER_HEIGHT = 480;
-static const size_t WALLPAPER_BUFFER_SIZE = WALLPAPER_WIDTH * WALLPAPER_HEIGHT * 2; // 307200 bytes
+static constexpr const char* FLASH_WALLPAPER_PATH = "/spiffs/wallpaper.bin";
+static constexpr uint32_t WALLPAPER_FILE_MAGIC = 0x57504231u; // "WPB1"
+static constexpr uint32_t LEGACY_WIDTH = 320;
+static constexpr uint32_t LEGACY_HEIGHT = 480;
+static constexpr size_t LEGACY_BUFFER_SIZE = static_cast<size_t>(LEGACY_WIDTH) * LEGACY_HEIGHT * 2;
 
-WallpaperManager::WallpaperManager() 
+struct WallpaperFileHeader {
+    uint32_t magic;
+    uint16_t width;
+    uint16_t height;
+    uint16_t cf;
+    uint16_t flags;
+    uint32_t dataSize;
+};
+
+struct FitMapping {
+    int32_t dstX0;
+    int32_t dstY0;
+    int32_t dstX1; // exclusivo
+    int32_t dstY1; // exclusivo
+    float srcX0;
+    float srcY0;
+    float srcStepX;
+    float srcStepY;
+    int32_t srcMinX;
+    int32_t srcMinY;
+    int32_t srcMaxX; // inclusivo
+    int32_t srcMaxY; // inclusivo
+};
+
+inline float clampFloat(float v, float lo, float hi) {
+    if (v < lo) return lo;
+    if (v > hi) return hi;
+    return v;
+}
+
+inline int32_t clampInt(int32_t v, int32_t lo, int32_t hi) {
+    if (v < lo) return lo;
+    if (v > hi) return hi;
+    return v;
+}
+
+std::string toLowerCopy(const std::string& s) {
+    std::string out = s;
+    std::transform(out.begin(), out.end(), out.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return out;
+}
+
+bool endsWith(const std::string& s, const char* suffix) {
+    const size_t slen = std::strlen(suffix);
+    if (s.size() < slen) return false;
+    return s.compare(s.size() - slen, slen, suffix) == 0;
+}
+
+bool isSupportedExtension(const std::string& lowerName) {
+    return endsWith(lowerName, ".jpg") ||
+           endsWith(lowerName, ".jpeg") ||
+           endsWith(lowerName, ".png") ||
+           endsWith(lowerName, ".bmp") ||
+           endsWith(lowerName, ".bin");
+}
+
+inline uint16_t readPixelAsRgb565(const uint8_t* rowPtr, int32_t x, lv_color_format_t fmt) {
+    if (fmt == LV_COLOR_FORMAT_RGB565) {
+        return reinterpret_cast<const uint16_t*>(rowPtr)[x];
+    }
+    if (fmt == LV_COLOR_FORMAT_RGB888) {
+        const uint8_t* p = rowPtr + x * 3;
+        return static_cast<uint16_t>(((p[2] >> 3) << 11) | ((p[1] >> 2) << 5) | (p[0] >> 3));
+    }
+    if (fmt == LV_COLOR_FORMAT_ARGB8888 || fmt == LV_COLOR_FORMAT_XRGB8888) {
+        const uint8_t* p = rowPtr + x * 4;
+        return static_cast<uint16_t>(((p[2] >> 3) << 11) | ((p[1] >> 2) << 5) | (p[0] >> 3));
+    }
+    return 0;
+}
+
+FitMapping computeFitMapping(uint32_t srcW, uint32_t srcH,
+                             uint32_t dstW, uint32_t dstH,
+                             const WallpaperFitOptions& options) {
+    FitMapping m{};
+    if (srcW == 0 || srcH == 0 || dstW == 0 || dstH == 0) {
+        return m;
+    }
+
+    const float fSrcW = static_cast<float>(srcW);
+    const float fSrcH = static_cast<float>(srcH);
+    const float fDstW = static_cast<float>(dstW);
+    const float fDstH = static_cast<float>(dstH);
+
+    if (options.mode == WallpaperFitMode::Stretch) {
+        m.dstX0 = 0;
+        m.dstY0 = 0;
+        m.dstX1 = static_cast<int32_t>(dstW);
+        m.dstY1 = static_cast<int32_t>(dstH);
+        m.srcX0 = 0.0f;
+        m.srcY0 = 0.0f;
+        m.srcStepX = fSrcW / fDstW;
+        m.srcStepY = fSrcH / fDstH;
+    } else if (options.mode == WallpaperFitMode::Contain) {
+        const float scale = std::min(fDstW / fSrcW, fDstH / fSrcH);
+        int32_t drawW = std::max<int32_t>(1, static_cast<int32_t>(std::lround(fSrcW * scale)));
+        int32_t drawH = std::max<int32_t>(1, static_cast<int32_t>(std::lround(fSrcH * scale)));
+        if (drawW > static_cast<int32_t>(dstW)) drawW = static_cast<int32_t>(dstW);
+        if (drawH > static_cast<int32_t>(dstH)) drawH = static_cast<int32_t>(dstH);
+
+        m.dstX0 = (static_cast<int32_t>(dstW) - drawW) / 2;
+        m.dstY0 = (static_cast<int32_t>(dstH) - drawH) / 2;
+        m.dstX1 = m.dstX0 + drawW;
+        m.dstY1 = m.dstY0 + drawH;
+        m.srcX0 = 0.0f;
+        m.srcY0 = 0.0f;
+        m.srcStepX = fSrcW / static_cast<float>(drawW);
+        m.srcStepY = fSrcH / static_cast<float>(drawH);
+    } else {
+        // Cover
+        const float baseScale = std::max(fDstW / fSrcW, fDstH / fSrcH);
+        const float zoom = clampFloat(options.zoom, 1.0f, 4.0f);
+        const float scale = baseScale * zoom;
+        const float cropW = std::min(fSrcW, fDstW / scale);
+        const float cropH = std::min(fSrcH, fDstH / scale);
+        const float maxShiftX = std::max(0.0f, fSrcW - cropW);
+        const float maxShiftY = std::max(0.0f, fSrcH - cropH);
+        const float panX = clampFloat(options.panX, -1.0f, 1.0f);
+        const float panY = clampFloat(options.panY, -1.0f, 1.0f);
+
+        m.dstX0 = 0;
+        m.dstY0 = 0;
+        m.dstX1 = static_cast<int32_t>(dstW);
+        m.dstY1 = static_cast<int32_t>(dstH);
+        m.srcX0 = (maxShiftX * 0.5f) * (1.0f + panX);
+        m.srcY0 = (maxShiftY * 0.5f) * (1.0f + panY);
+        m.srcStepX = cropW / fDstW;
+        m.srcStepY = cropH / fDstH;
+    }
+
+    const int32_t spanX = std::max<int32_t>(1, m.dstX1 - m.dstX0);
+    const int32_t spanY = std::max<int32_t>(1, m.dstY1 - m.dstY0);
+    m.srcMinX = clampInt(static_cast<int32_t>(m.srcX0), 0, static_cast<int32_t>(srcW) - 1);
+    m.srcMinY = clampInt(static_cast<int32_t>(m.srcY0), 0, static_cast<int32_t>(srcH) - 1);
+    m.srcMaxX = clampInt(static_cast<int32_t>(m.srcX0 + (spanX - 1) * m.srcStepX),
+                         0, static_cast<int32_t>(srcW) - 1);
+    m.srcMaxY = clampInt(static_cast<int32_t>(m.srcY0 + (spanY - 1) * m.srcStepY),
+                         0, static_cast<int32_t>(srcH) - 1);
+    return m;
+}
+
+void fillRgb565Buffer(uint16_t* dst, uint32_t dstW, uint32_t dstH, uint16_t color) {
+    const size_t total = static_cast<size_t>(dstW) * dstH;
+    if (color == 0) {
+        std::memset(dst, 0, total * sizeof(uint16_t));
+        return;
+    }
+    for (size_t i = 0; i < total; ++i) {
+        dst[i] = color;
+    }
+}
+
+void copyBandMappedToRgb565(const lv_draw_buf_t* decoded,
+                            const lv_area_t& decodedArea,
+                            uint16_t* dst,
+                            uint32_t dstW,
+                            uint32_t dstH,
+                            uint32_t srcW,
+                            uint32_t srcH,
+                            const FitMapping& map) {
+    if (!decoded || !decoded->data || !dst) return;
+
+    const lv_color_format_t fmt = static_cast<lv_color_format_t>(decoded->header.cf);
+    if (fmt != LV_COLOR_FORMAT_RGB565 &&
+        fmt != LV_COLOR_FORMAT_RGB888 &&
+        fmt != LV_COLOR_FORMAT_ARGB8888 &&
+        fmt != LV_COLOR_FORMAT_XRGB8888) {
+        return;
+    }
+
+    const int32_t decH = static_cast<int32_t>(decoded->header.h);
+    const int32_t decW = static_cast<int32_t>(decoded->header.w);
+    if (decW <= 0 || decH <= 0) return;
+
+    const uint32_t srcStride = decoded->header.stride;
+    const int32_t maxSrcX = static_cast<int32_t>(srcW) - 1;
+    const int32_t maxSrcY = static_cast<int32_t>(srcH) - 1;
+
+    for (int32_t dy = map.dstY0; dy < map.dstY1; ++dy) {
+        if (dy < 0 || dy >= static_cast<int32_t>(dstH)) continue;
+        const int32_t sy = clampInt(static_cast<int32_t>(map.srcY0 + (dy - map.dstY0) * map.srcStepY),
+                                    0, maxSrcY);
+        if (sy < decodedArea.y1 || sy > decodedArea.y2) continue;
+
+        const int32_t localY = sy - decodedArea.y1;
+        if (localY < 0 || localY >= decH) continue;
+
+        const uint8_t* srcRow = decoded->data + static_cast<size_t>(localY) * srcStride;
+        uint16_t* dstRow = dst + static_cast<size_t>(dy) * dstW;
+
+        for (int32_t dx = map.dstX0; dx < map.dstX1; ++dx) {
+            if (dx < 0 || dx >= static_cast<int32_t>(dstW)) continue;
+            const int32_t sx = clampInt(static_cast<int32_t>(map.srcX0 + (dx - map.dstX0) * map.srcStepX),
+                                        0, maxSrcX);
+            if (sx < decodedArea.x1 || sx > decodedArea.x2) continue;
+
+            const int32_t localX = sx - decodedArea.x1;
+            if (localX < 0 || localX >= decW) continue;
+
+            dstRow[dx] = readPixelAsRgb565(srcRow, localX, fmt);
+        }
+    }
+}
+
+bool decodeBinFitted(const std::string& lvglPath,
+                     uint16_t* dst,
+                     uint32_t dstW,
+                     uint32_t dstH,
+                     const WallpaperFitOptions& options,
+                     uint32_t* outOrigW,
+                     uint32_t* outOrigH) {
+    lv_fs_file_t f;
+    if (lv_fs_open(&f, lvglPath.c_str(), LV_FS_MODE_RD) != LV_FS_RES_OK) {
+        CBD_LOG_E(TAG, "No se pudo abrir archivo BIN via LVGL FS: %s", lvglPath.c_str());
+        return false;
+    }
+
+    uint32_t fileSize = 0;
+    lv_fs_seek(&f, 0, LV_FS_SEEK_END);
+    lv_fs_tell(&f, &fileSize);
+    lv_fs_seek(&f, 0, LV_FS_SEEK_SET);
+
+    uint32_t srcW = 0;
+    uint32_t srcH = 0;
+    uint32_t dataOffset = 0;
+
+    lv_image_header_t hdr{};
+    uint32_t br = 0;
+    if (fileSize >= 12 && lv_fs_read(&f, &hdr, 12, &br) == LV_FS_RES_OK && br == 12 &&
+        hdr.magic == LV_IMAGE_HEADER_MAGIC && hdr.cf == LV_COLOR_FORMAT_RGB565 &&
+        hdr.w > 0 && hdr.h > 0) {
+        const uint32_t expectedBytes = static_cast<uint32_t>(hdr.w) * hdr.h * 2;
+        if (fileSize >= 12 + expectedBytes) {
+            srcW = hdr.w;
+            srcH = hdr.h;
+            dataOffset = 12;
+        }
+    }
+
+    if (srcW == 0 && fileSize >= LEGACY_BUFFER_SIZE) {
+        srcW = LEGACY_WIDTH;
+        srcH = LEGACY_HEIGHT;
+        dataOffset = 0;
+    }
+
+    if (srcW == 0 || srcH == 0) {
+        CBD_LOG_E(TAG, "Archivo BIN invalido (%u bytes): %s",
+                  static_cast<unsigned>(fileSize), lvglPath.c_str());
+        lv_fs_close(&f);
+        return false;
+    }
+
+    if (outOrigW) *outOrigW = srcW;
+    if (outOrigH) *outOrigH = srcH;
+
+    const size_t rowBytes = static_cast<size_t>(srcW) * sizeof(uint16_t);
+    uint16_t* rowBuf = static_cast<uint16_t*>(cbdos::mem::alloc_psram(rowBytes));
+    if (!rowBuf) {
+        rowBuf = static_cast<uint16_t*>(std::malloc(rowBytes));
+    }
+    if (!rowBuf) {
+        lv_fs_close(&f);
+        return false;
+    }
+
+    fillRgb565Buffer(dst, dstW, dstH, options.bgRgb565);
+    const FitMapping map = computeFitMapping(srcW, srcH, dstW, dstH, options);
+    const int32_t maxSrcX = static_cast<int32_t>(srcW) - 1;
+    const int32_t maxSrcY = static_cast<int32_t>(srcH) - 1;
+
+    int32_t cachedY = -1;
+    bool ok = true;
+
+    for (int32_t dy = map.dstY0; dy < map.dstY1; ++dy) {
+        if (dy < 0 || dy >= static_cast<int32_t>(dstH)) continue;
+        const int32_t sy = clampInt(static_cast<int32_t>(map.srcY0 + (dy - map.dstY0) * map.srcStepY),
+                                    0, maxSrcY);
+        if (sy != cachedY) {
+            const uint32_t seekPos = dataOffset + static_cast<uint32_t>(sy) * static_cast<uint32_t>(rowBytes);
+            if (lv_fs_seek(&f, seekPos, LV_FS_SEEK_SET) != LV_FS_RES_OK ||
+                lv_fs_read(&f, rowBuf, static_cast<uint32_t>(rowBytes), &br) != LV_FS_RES_OK ||
+                br != rowBytes) {
+                ok = false;
+                break;
+            }
+            cachedY = sy;
+        }
+
+        uint16_t* dstRow = dst + static_cast<size_t>(dy) * dstW;
+        for (int32_t dx = map.dstX0; dx < map.dstX1; ++dx) {
+            if (dx < 0 || dx >= static_cast<int32_t>(dstW)) continue;
+            const int32_t sx = clampInt(static_cast<int32_t>(map.srcX0 + (dx - map.dstX0) * map.srcStepX),
+                                        0, maxSrcX);
+            dstRow[dx] = rowBuf[sx];
+        }
+    }
+
+    cbdos::mem::free_mem(rowBuf);
+    lv_fs_close(&f);
+    return ok;
+}
+
+bool decodeLvglImageFitted(const std::string& lvglPath,
+                           uint16_t* dst,
+                           uint32_t dstW,
+                           uint32_t dstH,
+                           const WallpaperFitOptions& options,
+                           uint32_t* outOrigW,
+                           uint32_t* outOrigH) {
+    lv_image_decoder_dsc_t dsc{};
+    lv_image_decoder_args_t args{};
+    args.no_cache = true;
+
+    if (lv_image_decoder_open(&dsc, lvglPath.c_str(), &args) != LV_RESULT_OK) {
+        CBD_LOG_E(TAG, "lv_image_decoder_open fallo para %s", lvglPath.c_str());
+        return false;
+    }
+
+    const int32_t srcW = static_cast<int32_t>(dsc.header.w);
+    const int32_t srcH = static_cast<int32_t>(dsc.header.h);
+    if (srcW <= 0 || srcH <= 0) {
+        lv_image_decoder_close(&dsc);
+        return false;
+    }
+
+    if (outOrigW) *outOrigW = static_cast<uint32_t>(srcW);
+    if (outOrigH) *outOrigH = static_cast<uint32_t>(srcH);
+
+    fillRgb565Buffer(dst, dstW, dstH, options.bgRgb565);
+    const FitMapping map = computeFitMapping(static_cast<uint32_t>(srcW),
+                                             static_cast<uint32_t>(srcH),
+                                             dstW, dstH, options);
+
+    bool anyDecoded = false;
+
+    if (dsc.decoded && dsc.decoded->data) {
+        // Decodificador de imagen completa (ej. LodePNG)
+        lv_area_t fullDecoded{0, 0, srcW - 1, srcH - 1};
+        copyBandMappedToRgb565(dsc.decoded, fullDecoded, dst, dstW, dstH,
+                               static_cast<uint32_t>(srcW), static_cast<uint32_t>(srcH), map);
+        anyDecoded = true;
+    } else {
+        // Decodificador incremental por bandas (ej. TJPGD / BMP)
+        lv_area_t reqArea{map.srcMinX, map.srcMinY, map.srcMaxX, map.srcMaxY};
+        lv_area_t decodedArea{LV_COORD_MIN, LV_COORD_MIN, LV_COORD_MIN, LV_COORD_MIN};
+        lv_area_t prevArea{LV_COORD_MIN, LV_COORD_MIN, LV_COORD_MIN, LV_COORD_MIN};
+
+        int maxIters = srcH + 128;
+        while (maxIters-- > 0) {
+            lv_result_t res = lv_image_decoder_get_area(&dsc, &reqArea, &decodedArea);
+            if (res != LV_RESULT_OK || !dsc.decoded || !dsc.decoded->data) {
+                break;
+            }
+            if (decodedArea.y2 < decodedArea.y1 || decodedArea.x2 < decodedArea.x1) {
+                break;
+            }
+            if (decodedArea.x1 == prevArea.x1 && decodedArea.y1 == prevArea.y1 &&
+                decodedArea.x2 == prevArea.x2 && decodedArea.y2 == prevArea.y2) {
+                break;
+            }
+            prevArea = decodedArea;
+
+            copyBandMappedToRgb565(dsc.decoded, decodedArea, dst, dstW, dstH,
+                                   static_cast<uint32_t>(srcW), static_cast<uint32_t>(srcH), map);
+            anyDecoded = true;
+        }
+    }
+
+    lv_image_decoder_close(&dsc);
+    return anyDecoded;
+}
+
+bool decodeFileFitted(const std::string& path,
+                      uint16_t* dst,
+                      uint32_t dstW,
+                      uint32_t dstH,
+                      const WallpaperFitOptions& options,
+                      uint32_t* outOrigW = nullptr,
+                      uint32_t* outOrigH = nullptr) {
+    const std::string lvglPath = WallpaperManager::normalizeLvglPath(path);
+    const std::string lower = toLowerCopy(lvglPath);
+    if (endsWith(lower, ".bin")) {
+        return decodeBinFitted(lvglPath, dst, dstW, dstH, options, outOrigW, outOrigH);
+    }
+    return decodeLvglImageFitted(lvglPath, dst, dstW, dstH, options, outOrigW, outOrigH);
+}
+
+bool probeImageDimensions(const std::string& lvglPath, uint32_t& outW, uint32_t& outH) {
+    const std::string lower = toLowerCopy(lvglPath);
+    if (endsWith(lower, ".bin")) {
+        lv_fs_file_t f;
+        if (lv_fs_open(&f, lvglPath.c_str(), LV_FS_MODE_RD) != LV_FS_RES_OK) {
+            return false;
+        }
+        uint32_t fileSize = 0;
+        lv_fs_seek(&f, 0, LV_FS_SEEK_END);
+        lv_fs_tell(&f, &fileSize);
+        lv_fs_seek(&f, 0, LV_FS_SEEK_SET);
+
+        lv_image_header_t hdr{};
+        uint32_t br = 0;
+        if (fileSize >= 12 && lv_fs_read(&f, &hdr, 12, &br) == LV_FS_RES_OK && br == 12 &&
+            hdr.magic == LV_IMAGE_HEADER_MAGIC && hdr.cf == LV_COLOR_FORMAT_RGB565 &&
+            hdr.w > 0 && hdr.h > 0 && fileSize >= 12 + static_cast<uint32_t>(hdr.w) * hdr.h * 2) {
+            outW = hdr.w;
+            outH = hdr.h;
+            lv_fs_close(&f);
+            return true;
+        }
+        lv_fs_close(&f);
+        if (fileSize >= LEGACY_BUFFER_SIZE) {
+            outW = LEGACY_WIDTH;
+            outH = LEGACY_HEIGHT;
+            return true;
+        }
+        return false;
+    }
+
+    lv_image_header_t hdr{};
+    if (lv_image_decoder_get_info(lvglPath.c_str(), &hdr) != LV_RESULT_OK ||
+        hdr.w == 0 || hdr.h == 0) {
+        return false;
+    }
+    outW = hdr.w;
+    outH = hdr.h;
+    return true;
+}
+
+} // namespace
+
+WallpaperManager::WallpaperManager()
 #if defined(CONFIG_CBDOS_PROFILE_RED)
     : currentPath("animated_matrix"), hasCustomWallpaper(false), customBuffer(nullptr) {
 #else
     : currentPath("animated_constellation"), hasCustomWallpaper(false), customBuffer(nullptr) {
 #endif
-    memset(&customDsc, 0, sizeof(customDsc));
+    std::memset(&customDsc, 0, sizeof(customDsc));
 }
 
 WallpaperManager::~WallpaperManager() {
     if (customBuffer) {
         cbdos::mem::free_mem(customBuffer);
         customBuffer = nullptr;
+        customBufferSize = 0;
+        customWidth = 0;
+        customHeight = 0;
     }
 }
 
-bool WallpaperManager::ensureBufferAllocated() {
-    if (customBuffer) return true;
-    customBuffer = (uint8_t*)cbdos::mem::alloc_psram(WALLPAPER_BUFFER_SIZE);
-    if (!customBuffer) {
-        CBD_LOG_E(TAG, "No se pudo asignar memoria para el fondo en PSRAM");
+std::string WallpaperManager::normalizeLvglPath(const std::string& path) {
+    if (path.empty()) return "";
+    if (path.rfind("A:/", 0) == 0 || path.rfind("a:/", 0) == 0) {
+        return "A:/" + path.substr(3);
+    }
+    if (path.rfind("S:/", 0) == 0 || path.rfind("s:/", 0) == 0) {
+        return "A:/" + path.substr(3);
+    }
+    if (path.rfind("/sdcard/", 0) == 0) {
+        return "A:/" + path.substr(8);
+    }
+    if (path.rfind("/sd/", 0) == 0) {
+        return "A:/" + path.substr(4);
+    }
+    if (path[0] == '/') {
+        return "A:" + path;
+    }
+    return "A:/" + path;
+}
+
+void WallpaperManager::getTargetResolution(uint32_t& outW, uint32_t& outH) {
+    lv_display_t* disp = lv_display_get_default();
+    if (disp) {
+        const int32_t w = lv_display_get_horizontal_resolution(disp);
+        const int32_t h = lv_display_get_vertical_resolution(disp);
+        if (w > 0 && h > 0) {
+            outW = static_cast<uint32_t>(w);
+            outH = static_cast<uint32_t>(h);
+            return;
+        }
+    }
+
+    const auto caps = cbdos::display::getCapabilities();
+    if (caps.width > 0 && caps.height > 0) {
+        outW = caps.width;
+        outH = caps.height;
+        return;
+    }
+
+    outW = LEGACY_WIDTH;
+    outH = LEGACY_HEIGHT;
+}
+
+void WallpaperManager::renderFittedFromRgb565(const uint16_t* src, uint32_t srcW, uint32_t srcH,
+                                              uint16_t* dst, uint32_t dstW, uint32_t dstH,
+                                              const WallpaperFitOptions& options) {
+    if (!src || !dst || srcW == 0 || srcH == 0 || dstW == 0 || dstH == 0) return;
+
+    fillRgb565Buffer(dst, dstW, dstH, options.bgRgb565);
+    const FitMapping map = computeFitMapping(srcW, srcH, dstW, dstH, options);
+    const int32_t maxSrcX = static_cast<int32_t>(srcW) - 1;
+    const int32_t maxSrcY = static_cast<int32_t>(srcH) - 1;
+
+    for (int32_t dy = map.dstY0; dy < map.dstY1; ++dy) {
+        if (dy < 0 || dy >= static_cast<int32_t>(dstH)) continue;
+        const int32_t sy = clampInt(static_cast<int32_t>(map.srcY0 + (dy - map.dstY0) * map.srcStepY),
+                                    0, maxSrcY);
+        const uint16_t* srcRow = src + static_cast<size_t>(sy) * srcW;
+        uint16_t* dstRow = dst + static_cast<size_t>(dy) * dstW;
+
+        for (int32_t dx = map.dstX0; dx < map.dstX1; ++dx) {
+            if (dx < 0 || dx >= static_cast<int32_t>(dstW)) continue;
+            const int32_t sx = clampInt(static_cast<int32_t>(map.srcX0 + (dx - map.dstX0) * map.srcStepX),
+                                        0, maxSrcX);
+            dstRow[dx] = srcRow[sx];
+        }
+    }
+}
+
+bool WallpaperManager::decodeImageCapped(const std::string& path, uint32_t maxDim, WallpaperDecodedImage& out) {
+    freeDecodedImage(out);
+    if (path.empty() || maxDim == 0) return false;
+
+    const std::string lvglPath = normalizeLvglPath(path);
+    uint32_t origW = 0;
+    uint32_t origH = 0;
+    if (!probeImageDimensions(lvglPath, origW, origH) || origW == 0 || origH == 0) {
+        CBD_LOG_E(TAG, "No se pudieron leer dimensiones de %s", lvglPath.c_str());
         return false;
     }
 
+    uint32_t capW = origW;
+    uint32_t capH = origH;
+    const uint32_t maxSide = std::max(origW, origH);
+    if (maxSide > maxDim) {
+        const float scale = static_cast<float>(maxDim) / static_cast<float>(maxSide);
+        capW = std::max<uint32_t>(1, static_cast<uint32_t>(std::lround(origW * scale)));
+        capH = std::max<uint32_t>(1, static_cast<uint32_t>(std::lround(origH * scale)));
+    }
+
+    const size_t bytes = static_cast<size_t>(capW) * capH * sizeof(uint16_t);
+    uint16_t* pixels = static_cast<uint16_t*>(cbdos::mem::alloc_psram(bytes));
+    if (!pixels) {
+        CBD_LOG_E(TAG, "Sin PSRAM para vista previa (%ux%u, %u bytes)",
+                  static_cast<unsigned>(capW), static_cast<unsigned>(capH),
+                  static_cast<unsigned>(bytes));
+        return false;
+    }
+
+    WallpaperFitOptions stretchOpts;
+    stretchOpts.mode = WallpaperFitMode::Stretch;
+    stretchOpts.bgRgb565 = 0x0000;
+
+    if (!decodeFileFitted(lvglPath, pixels, capW, capH, stretchOpts, &origW, &origH)) {
+        cbdos::mem::free_mem(pixels);
+        return false;
+    }
+
+    out.pixels = pixels;
+    out.width = capW;
+    out.height = capH;
+    out.origWidth = origW;
+    out.origHeight = origH;
+    return true;
+}
+
+void WallpaperManager::freeDecodedImage(WallpaperDecodedImage& img) {
+    if (img.pixels) {
+        cbdos::mem::free_mem(img.pixels);
+        img.pixels = nullptr;
+    }
+    img.width = 0;
+    img.height = 0;
+    img.origWidth = 0;
+    img.origHeight = 0;
+}
+
+bool WallpaperManager::ensureBufferAllocated(uint32_t width, uint32_t height) {
+    if (width == 0 || height == 0) return false;
+    const size_t needed = static_cast<size_t>(width) * height * sizeof(uint16_t);
+
+    if (customBuffer && customBufferSize == needed &&
+        customWidth == width && customHeight == height) {
+        return true;
+    }
+
+    if (customBuffer) {
+        cbdos::mem::free_mem(customBuffer);
+        customBuffer = nullptr;
+        customBufferSize = 0;
+        customWidth = 0;
+        customHeight = 0;
+    }
+
+    customBuffer = static_cast<uint8_t*>(cbdos::mem::alloc_psram(needed));
+    if (!customBuffer) {
+        CBD_LOG_E(TAG, "No se pudo asignar %u bytes en PSRAM para el fondo (%ux%u)",
+                  static_cast<unsigned>(needed),
+                  static_cast<unsigned>(width),
+                  static_cast<unsigned>(height));
+        return false;
+    }
+
+    customBufferSize = needed;
+    customWidth = width;
+    customHeight = height;
+
+    std::memset(&customDsc, 0, sizeof(customDsc));
     customDsc.header.magic = LV_IMAGE_HEADER_MAGIC;
     customDsc.header.cf = LV_COLOR_FORMAT_RGB565;
     customDsc.header.flags = 0;
-    customDsc.header.w = WALLPAPER_WIDTH;
-    customDsc.header.h = WALLPAPER_HEIGHT;
-    customDsc.header.stride = WALLPAPER_WIDTH * 2;
+    customDsc.header.w = width;
+    customDsc.header.h = height;
+    customDsc.header.stride = width * 2;
     customDsc.header.reserved_2 = 0;
-    customDsc.data_size = WALLPAPER_BUFFER_SIZE;
+    customDsc.data_size = needed;
     customDsc.data = customBuffer;
-    customDsc.reserved = NULL;
+    customDsc.reserved = nullptr;
     return true;
 }
 
 bool WallpaperManager::loadFromFlash() {
-#if defined(ARDUINO)
-    if (!LittleFS.exists("/wallpaper.bin")) {
-        return false;
-    }
-    File f = LittleFS.open("/wallpaper.bin", "r");
+    FILE* f = std::fopen(FLASH_WALLPAPER_PATH, "rb");
     if (!f) {
-        Serial.println("[Wallpaper] No se pudo abrir /wallpaper.bin desde LittleFS");
         return false;
     }
-    if (f.size() < WALLPAPER_BUFFER_SIZE) {
-        Serial.printf("[Wallpaper] /wallpaper.bin tamaño invalido: %u\n", (unsigned int)f.size());
-        f.close();
+
+    std::fseek(f, 0, SEEK_END);
+    const long fsize = std::ftell(f);
+    std::fseek(f, 0, SEEK_SET);
+    if (fsize <= 0) {
+        std::fclose(f);
         return false;
     }
-    if (!ensureBufferAllocated()) {
-        f.close();
+
+    WallpaperFileHeader hdr{};
+    if (static_cast<size_t>(fsize) >= sizeof(WallpaperFileHeader) &&
+        std::fread(&hdr, 1, sizeof(hdr), f) == sizeof(hdr) &&
+        hdr.magic == WALLPAPER_FILE_MAGIC &&
+        hdr.width > 0 && hdr.height > 0 &&
+        hdr.cf == LV_COLOR_FORMAT_RGB565 &&
+        hdr.dataSize == static_cast<uint32_t>(hdr.width) * hdr.height * 2 &&
+        static_cast<size_t>(fsize) >= sizeof(WallpaperFileHeader) + hdr.dataSize) {
+        if (!ensureBufferAllocated(hdr.width, hdr.height)) {
+            std::fclose(f);
+            return false;
+        }
+        const size_t rd = std::fread(customBuffer, 1, hdr.dataSize, f);
+        std::fclose(f);
+        if (rd == hdr.dataSize) {
+            hasCustomWallpaper = true;
+            CBD_LOG_I(TAG, "Fondo WPB1 (%ux%u) cargado desde %s",
+                      static_cast<unsigned>(hdr.width),
+                      static_cast<unsigned>(hdr.height),
+                      FLASH_WALLPAPER_PATH);
+            return true;
+        }
         return false;
     }
-    size_t bytesRead = f.read(customBuffer, WALLPAPER_BUFFER_SIZE);
-    f.close();
-    if (bytesRead == WALLPAPER_BUFFER_SIZE) {
-        hasCustomWallpaper = true;
-        Serial.println("[Wallpaper] Fondo cargado exitosamente desde LittleFS a PSRAM");
-        return true;
+
+    // Compatibilidad retroactiva: /spiffs/wallpaper.bin raw 320x480 RGB565 sin cabecera
+    if (static_cast<size_t>(fsize) == LEGACY_BUFFER_SIZE) {
+        std::fseek(f, 0, SEEK_SET);
+        if (!ensureBufferAllocated(LEGACY_WIDTH, LEGACY_HEIGHT)) {
+            std::fclose(f);
+            return false;
+        }
+        const size_t rd = std::fread(customBuffer, 1, LEGACY_BUFFER_SIZE, f);
+        std::fclose(f);
+        if (rd == LEGACY_BUFFER_SIZE) {
+            hasCustomWallpaper = true;
+            CBD_LOG_I(TAG, "Fondo legacy 320x480 cargado desde %s", FLASH_WALLPAPER_PATH);
+            return true;
+        }
+        return false;
     }
-#endif
+
+    CBD_LOG_W(TAG, "Formato/tamano invalido en %s (%ld bytes)", FLASH_WALLPAPER_PATH, fsize);
+    std::fclose(f);
     return false;
 }
 
@@ -157,7 +778,6 @@ void WallpaperManager::applyWallpaper(lv_obj_t* parent) {
         lv_obj_set_style_bg_image_opa(parent, LV_OPA_COVER, 0);
     } else {
         lv_obj_set_style_bg_image_src(parent, nullptr, 0);
-        // Fallback animado: MatrixRain en perfil RED, Constellation en estándar
 #if defined(CONFIG_CBDOS_PROFILE_RED)
         cbdos::ui::AnimatedWallpaper::getInstance().setStyle(cbdos::ui::AnimatedWallpaper::Style::MatrixRain);
 #else
@@ -185,103 +805,62 @@ void WallpaperManager::setAnimatedMode(lv_obj_t* parent, const std::string& mode
 }
 
 bool WallpaperManager::setWallpaper(const std::string& path) {
+    WallpaperFitOptions defaultOpts;
+    return setWallpaper(path, defaultOpts);
+}
+
+bool WallpaperManager::setWallpaper(const std::string& path, const WallpaperFitOptions& options) {
     if (path.rfind("animated", 0) == 0) {
         setAnimatedMode(m_parent, path);
         return true;
     }
     if (path == "default" || path.empty()) {
-        // Compat: "default" ahora equivale al animado por defecto (sin RGB embebido)
         restoreDefault();
         return true;
     }
-#if defined(ARDUINO)
 
-    std::string sdPath = path;
-    if (sdPath.rfind("A:/", 0) == 0) {
-        sdPath = sdPath.substr(2); // Quitar "A:"
-    }
-    if (sdPath.rfind("S:/", 0) == 0) {
-        sdPath = sdPath.substr(2); // Quitar "S:"
-    }
+    uint32_t targetW = 0;
+    uint32_t targetH = 0;
+    getTargetResolution(targetW, targetH);
 
-    if (!ensureBufferAllocated()) {
+    if (!ensureBufferAllocated(targetW, targetH)) {
         return false;
     }
 
-    lv_fs_spi_lock();
-    File f = SD.open(sdPath.c_str(), "r");
-    if (!f) {
-        lv_fs_spi_unlock();
-        Serial.printf("[Wallpaper] ERROR: No se pudo abrir %s en SD\n", sdPath.c_str());
+    uint16_t* dst = reinterpret_cast<uint16_t*>(customBuffer);
+    if (!decodeFileFitted(path, dst, targetW, targetH, options)) {
+        CBD_LOG_E(TAG, "ERROR: No se pudo decodificar/adaptar %s a %ux%u",
+                  path.c_str(),
+                  static_cast<unsigned>(targetW),
+                  static_cast<unsigned>(targetH));
         return false;
     }
 
-    size_t fSize = f.size();
-    std::string lowerPath = sdPath;
-    for (auto& c : lowerPath) c = tolower(c);
-
-    bool loadSuccess = false;
-
-    if (lowerPath.rfind(".bin") != std::string::npos) {
-        if (fSize == WALLPAPER_BUFFER_SIZE + 12) {
-            // Tiene cabecera LVGL 9 de 12 bytes
-            f.seek(12);
-            size_t rd = f.read(customBuffer, WALLPAPER_BUFFER_SIZE);
-            loadSuccess = (rd == WALLPAPER_BUFFER_SIZE);
-        } else if (fSize >= WALLPAPER_BUFFER_SIZE) {
-            size_t rd = f.read(customBuffer, WALLPAPER_BUFFER_SIZE);
-            loadSuccess = (rd == WALLPAPER_BUFFER_SIZE);
-        }
-    } else if (lowerPath.rfind(".bmp") != std::string::npos) {
-        // Soporte de decodificación BMP 24 bits 320x480 directo a RGB565
-        uint8_t header[54];
-        if (f.read(header, 54) == 54 && header[0] == 'B' && header[1] == 'M') {
-            uint32_t dataOffset = header[10] | (header[11] << 8) | (header[12] << 16) | (header[13] << 24);
-            int32_t w = header[18] | (header[19] << 8) | (header[20] << 16) | (header[21] << 24);
-            int32_t h = header[22] | (header[23] << 8) | (header[24] << 16) | (header[25] << 24);
-            uint16_t bpp = header[28] | (header[29] << 8);
-
-            if (w == (int32_t)WALLPAPER_WIDTH && abs(h) == (int32_t)WALLPAPER_HEIGHT && bpp == 24) {
-                f.seek(dataOffset);
-                bool topDown = (h < 0);
-                uint8_t rowBuf[WALLPAPER_WIDTH * 3]; // 960 bytes por fila
-                loadSuccess = true;
-
-                for (int y = 0; y < (int)WALLPAPER_HEIGHT; y++) {
-                    int targetY = topDown ? y : (WALLPAPER_HEIGHT - 1 - y);
-                    if (f.read(rowBuf, sizeof(rowBuf)) != sizeof(rowBuf)) {
-                        loadSuccess = false;
-                        break;
-                    }
-                    uint16_t* destRow = (uint16_t*)(customBuffer + targetY * WALLPAPER_WIDTH * 2);
-                    for (int x = 0; x < (int)WALLPAPER_WIDTH; x++) {
-                        uint8_t b = rowBuf[x * 3 + 0];
-                        uint8_t g = rowBuf[x * 3 + 1];
-                        uint8_t r = rowBuf[x * 3 + 2];
-                        uint16_t rgb565 = ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3);
-                        destRow[x] = rgb565;
-                    }
-                }
-            }
-        }
-    }
-
-    f.close();
-    lv_fs_spi_unlock();
-
-    if (!loadSuccess) {
-        Serial.println("[Wallpaper] ERROR: Formato o tamaño de imagen no soportado para copia rápida");
-        return false;
-    }
-
-    // Guardar en LittleFS para persistencia permanente en Flash interna
-    File flashFile = LittleFS.open("/wallpaper.bin", "w");
+    // Guardar copia adaptada con cabecera WPB1 en Flash interna (nunca toca la SD original)
+    FILE* flashFile = std::fopen(FLASH_WALLPAPER_PATH, "wb");
     if (flashFile) {
-        flashFile.write(customBuffer, WALLPAPER_BUFFER_SIZE);
-        flashFile.close();
-        Serial.println("[Wallpaper] Fondo copiado y guardado exitosamente en LittleFS (/wallpaper.bin)");
+        WallpaperFileHeader hdr{};
+        hdr.magic = WALLPAPER_FILE_MAGIC;
+        hdr.width = static_cast<uint16_t>(targetW);
+        hdr.height = static_cast<uint16_t>(targetH);
+        hdr.cf = static_cast<uint16_t>(LV_COLOR_FORMAT_RGB565);
+        hdr.flags = 0;
+        hdr.dataSize = static_cast<uint32_t>(customBufferSize);
+
+        const size_t wh = std::fwrite(&hdr, 1, sizeof(hdr), flashFile);
+        const size_t wd = std::fwrite(customBuffer, 1, customBufferSize, flashFile);
+        std::fclose(flashFile);
+        if (wh == sizeof(hdr) && wd == customBufferSize) {
+            CBD_LOG_I(TAG, "Fondo guardado en %s (%ux%u, %u bytes)",
+                      FLASH_WALLPAPER_PATH,
+                      static_cast<unsigned>(targetW),
+                      static_cast<unsigned>(targetH),
+                      static_cast<unsigned>(customBufferSize));
+        } else {
+            CBD_LOG_W(TAG, "Escritura incompleta en %s", FLASH_WALLPAPER_PATH);
+        }
     } else {
-        Serial.println("[Wallpaper] WARN: No se pudo guardar en LittleFS Flash");
+        CBD_LOG_W(TAG, "No se pudo abrir %s para escritura", FLASH_WALLPAPER_PATH);
     }
 
     hasCustomWallpaper = true;
@@ -299,25 +878,21 @@ bool WallpaperManager::setWallpaper(const std::string& path) {
     }
 
     return true;
-#else
-    return false;
-#endif
 }
 
 void WallpaperManager::restoreDefault() {
-    // "Default" = animado Constellation. Borra el RGB de SPIFFS (/wallpaper.bin)
-    // para no ocupar flash con imagenes; el usuario puede recargarla desde SD.
     hasCustomWallpaper = false;
+#if defined(CONFIG_CBDOS_PROFILE_RED)
+    currentPath = "animated_matrix";
+#else
     currentPath = "animated_constellation";
-#if defined(ARDUINO)
-    if (LittleFS.exists("/wallpaper.bin")) {
-        LittleFS.remove("/wallpaper.bin");
-    }
 #endif
+    std::remove(FLASH_WALLPAPER_PATH);
+
     auto* backend = cbdos::persistence::getBackend();
     if (backend && backend->begin("wallpaper", false)) {
         backend->setBool("custom", false);
-        backend->setString("path", "animated_constellation");
+        backend->setString("path", currentPath);
         backend->end();
     }
     if (m_parent && lv_obj_is_valid(m_parent)) {
@@ -327,26 +902,68 @@ void WallpaperManager::restoreDefault() {
 
 std::vector<std::string> WallpaperManager::getAvailableWallpapers() {
     std::vector<std::string> list;
-#if defined(ARDUINO)
-    lv_fs_spi_lock();
-    File dir = SD.open("/wallpapers");
-    if (dir && dir.isDirectory()) {
-        File file = dir.openNextFile();
-        while (file) {
-            if (!file.isDirectory()) {
-                String fname = file.name();
-                String lower = fname;
-                lower.toLowerCase();
-                if (lower.endsWith(".bin") || lower.endsWith(".bmp") || lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png")) {
-                    String fullPath = "A:/wallpapers/" + fname;
-                    list.push_back(fullPath.c_str());
-                }
-            }
-            file = dir.openNextFile();
-        }
-        dir.close();
+    if (!cbdos::storage::isSdMounted()) {
+        return list;
     }
-    lv_fs_spi_unlock();
-#endif
+
+    const auto entries = cbdos::storage::listDir("/sdcard/wallpapers");
+    for (const auto& entry : entries) {
+        if (entry.isDirectory || entry.isDeleted || entry.name.empty()) {
+            continue;
+        }
+        const std::string lower = toLowerCopy(entry.name);
+        if (isSupportedExtension(lower)) {
+            list.push_back("A:/wallpapers/" + entry.name);
+        }
+    }
     return list;
+}
+
+bool WallpaperManager::hasSavedFlashWallpaper() const {
+    FILE* f = std::fopen(FLASH_WALLPAPER_PATH, "rb");
+    if (!f) return false;
+
+    std::fseek(f, 0, SEEK_END);
+    const long fsize = std::ftell(f);
+    std::fseek(f, 0, SEEK_SET);
+    if (fsize <= 0) {
+        std::fclose(f);
+        return false;
+    }
+
+    WallpaperFileHeader hdr{};
+    bool valid = false;
+    if (static_cast<size_t>(fsize) >= sizeof(WallpaperFileHeader) &&
+        std::fread(&hdr, 1, sizeof(hdr), f) == sizeof(hdr) &&
+        hdr.magic == WALLPAPER_FILE_MAGIC &&
+        hdr.width > 0 && hdr.height > 0 &&
+        hdr.cf == LV_COLOR_FORMAT_RGB565 &&
+        hdr.dataSize == static_cast<uint32_t>(hdr.width) * hdr.height * 2 &&
+        static_cast<size_t>(fsize) >= sizeof(WallpaperFileHeader) + hdr.dataSize) {
+        valid = true;
+    } else if (static_cast<size_t>(fsize) == LEGACY_BUFFER_SIZE) {
+        valid = true;
+    }
+
+    std::fclose(f);
+    return valid;
+}
+
+bool WallpaperManager::applySavedFlashWallpaper() {
+    if (!loadFromFlash()) {
+        return false;
+    }
+
+    currentPath = FLASH_WALLPAPER_PATH;
+    auto* backend = cbdos::persistence::getBackend();
+    if (backend && backend->begin("wallpaper", false)) {
+        backend->setBool("custom", true);
+        backend->setString("path", currentPath);
+        backend->end();
+    }
+
+    if (m_parent && lv_obj_is_valid(m_parent)) {
+        applyWallpaper(m_parent);
+    }
+    return true;
 }

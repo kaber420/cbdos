@@ -2,6 +2,7 @@
 #include "UIManager.hpp"
 #include "UiMetrics.hpp"
 #include "WallpaperManager.h"
+#include "settings/pages/WallpaperEditorView.hpp"
 #include "themes/DefaultTheme.h"
 #include "cbdos/storage.hpp"
 #include <src/misc/cache/instance/lv_image_cache.h>
@@ -868,12 +869,7 @@ void GalleryView::applyAsWallpaper() {
         return;
     }
 
-    bool ok = WallpaperManager::getInstance().setWallpaper(item.path);
-    if (ok) {
-        UIManager::showToast("Fondo de pantalla actualizado", 2200);
-    } else {
-        UIManager::showToast("Formato/tamano no compatible como fondo", 2800);
-    }
+    UIManager::getInstance().pushView(std::make_shared<WallpaperEditorView>(item.path));
 }
 
 void GalleryView::onDestroy() {

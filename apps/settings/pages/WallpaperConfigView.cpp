@@ -1,34 +1,124 @@
 #include "WallpaperConfigView.hpp"
+#include "WallpaperEditorView.hpp"
 #include "UIManager.hpp"
-#include "themes/DefaultTheme.h"
 #include "WallpaperManager.h"
+#include "cbdos/storage.hpp"
+#include "main/gallery/GalleryListView.hpp"
+#include "themes/DefaultTheme.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
-#include <vector>
+#include <memory>
 #include <string>
+#include <vector>
 
 namespace cbdos {
 namespace ui {
+
+namespace {
+
+std::string toLowerCopy(const std::string& s) {
+    std::string out = s;
+    std::transform(out.begin(), out.end(), out.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return out;
+}
+
+bool endsWithStr(const std::string& s, const char* suffix) {
+    const size_t slen = std::strlen(suffix);
+    if (s.size() < slen) return false;
+    return s.compare(s.size() - slen, slen, suffix) == 0;
+}
+
+bool isWallpaperExt(const std::string& name) {
+    const std::string lower = toLowerCopy(name);
+    return endsWithStr(lower, ".jpg") ||
+           endsWithStr(lower, ".jpeg") ||
+           endsWithStr(lower, ".png") ||
+           endsWithStr(lower, ".bmp") ||
+           endsWithStr(lower, ".bin");
+}
+
+bool isHiddenOrSystemDir(const std::string& name) {
+    if (name.empty() || name[0] == '.') return true;
+    const std::string lower = toLowerCopy(name);
+    return lower == "system volume information" || lower == "$recycle.bin";
+}
+
+std::string parentDirOf(const std::string& path) {
+    if (path.empty() || path == "/sdcard" || path == "/") {
+        return "/sdcard";
+    }
+    std::string trimmed = path;
+    while (trimmed.size() > 1 && trimmed.back() == '/') {
+        trimmed.pop_back();
+    }
+    const size_t pos = trimmed.find_last_of('/');
+    if (pos == std::string::npos || pos == 0) {
+        return "/sdcard";
+    }
+    std::string parent = trimmed.substr(0, pos);
+    if (parent.size() < std::strlen("/sdcard")) {
+        return "/sdcard";
+    }
+    return parent;
+}
+
+std::string joinDirEntry(const std::string& dir, const std::string& name) {
+    if (dir.empty()) return "/" + name;
+    if (dir.back() == '/') return dir + name;
+    return dir + "/" + name;
+}
+
+lv_obj_t* createNavChip(lv_obj_t* parent, const char* text, lv_event_cb_t cb, void* userData) {
+    lv_obj_t* btn = lv_button_create(parent);
+    lv_obj_set_height(btn, 36);
+    lv_obj_set_flex_grow(btn, 1);
+    DefaultTheme::applyButton(btn, 10);
+    lv_obj_set_style_pad_hor(btn, 6, 0);
+    lv_obj_add_event_cb(btn, cb, LV_EVENT_CLICKED, userData);
+
+    lv_obj_t* lbl = lv_label_create(btn);
+    lv_label_set_text(lbl, text);
+    lv_obj_set_style_text_color(lbl, DefaultTheme::getTextColor(), 0);
+    lv_obj_set_style_text_font(lbl, &lv_font_montserrat_12, 0);
+    lv_obj_center(lbl);
+    lv_obj_remove_flag(lbl, LV_OBJ_FLAG_CLICKABLE);
+    return btn;
+}
+
+} // namespace
 
 WallpaperConfigView::WallpaperConfigView()
     : BaseView("Fondo de Pantalla") {
 }
 
 void WallpaperConfigView::default_btn_cb(lv_event_t* e) {
-    lv_event_code_t code = lv_event_get_code(e);
-    if (code == LV_EVENT_CLICKED) {
-        // Sin RGB embebido: "predeterminado" = animado Constellation + borra /wallpaper.bin
+    if (lv_event_get_code(e) == LV_EVENT_CLICKED) {
         WallpaperManager::getInstance().restoreDefault();
         UIManager::showToast("Fondo animado por defecto aplicado");
         UIManager::getInstance().popView();
     }
 }
 
+void WallpaperConfigView::saved_flash_btn_cb(lv_event_t* e) {
+    if (lv_event_get_code(e) == LV_EVENT_CLICKED) {
+        if (WallpaperManager::getInstance().applySavedFlashWallpaper()) {
+            UIManager::showToast("Fondo guardado en Flash aplicado");
+            UIManager::getInstance().popView();
+        } else {
+            UIManager::showToast("No se pudo cargar el fondo de Flash");
+        }
+    }
+}
+
 void WallpaperConfigView::animated_btn_cb(lv_event_t* e) {
-    lv_event_code_t code = lv_event_get_code(e);
-    if (code == LV_EVENT_CLICKED) {
-        lv_obj_t* btn = (lv_obj_t*)lv_event_get_target(e);
-        const char* mode = (const char*)lv_obj_get_user_data(btn);
+    if (lv_event_get_code(e) == LV_EVENT_CLICKED) {
+        lv_obj_t* btn = static_cast<lv_obj_t*>(lv_event_get_target(e));
+        const char* mode = static_cast<const char*>(lv_obj_get_user_data(btn));
         if (!mode) mode = "animated_constellation";
         WallpaperManager::getInstance().setWallpaper(mode);
         UIManager::showToast("Fondo Animado Vectorial activado");
@@ -36,20 +126,157 @@ void WallpaperConfigView::animated_btn_cb(lv_event_t* e) {
     }
 }
 
-void WallpaperConfigView::wallpaper_select_cb(lv_event_t* e) {
-    lv_event_code_t code = lv_event_get_code(e);
-    if (code == LV_EVENT_CLICKED) {
-        lv_obj_t* btn = (lv_obj_t*)lv_event_get_target(e);
-        const char* path = (const char*)lv_obj_get_user_data(btn);
-        if (path) {
-            bool ok = WallpaperManager::getInstance().setWallpaper(path);
-            if (ok) {
-                UIManager::showToast("Fondo copiado a Flash y aplicado");
-            } else {
-                UIManager::showToast("Error: Formato no compatible");
-            }
-            UIManager::getInstance().popView();
+void WallpaperConfigView::quick_nav_btn_cb(lv_event_t* e) {
+    if (lv_event_get_code(e) == LV_EVENT_CLICKED) {
+        auto* self = static_cast<WallpaperConfigView*>(lv_event_get_user_data(e));
+        auto* btn = static_cast<lv_obj_t*>(lv_event_get_target(e));
+        if (!self || !btn) return;
+        const char* target = static_cast<const char*>(lv_obj_get_user_data(btn));
+        if (target) {
+            self->navigateTo(target);
         }
+    }
+}
+
+void WallpaperConfigView::open_gallery_btn_cb(lv_event_t* e) {
+    if (lv_event_get_code(e) == LV_EVENT_CLICKED) {
+        UIManager::getInstance().pushView(std::make_shared<GalleryListView>());
+    }
+}
+
+void WallpaperConfigView::browser_item_cb(lv_event_t* e) {
+    if (lv_event_get_code(e) == LV_EVENT_CLICKED) {
+        auto* self = static_cast<WallpaperConfigView*>(lv_event_get_user_data(e));
+        auto* btn = static_cast<lv_obj_t*>(lv_event_get_target(e));
+        if (!self || !btn) return;
+        const size_t idx = static_cast<size_t>(reinterpret_cast<uintptr_t>(lv_obj_get_user_data(btn)));
+        if (idx >= self->m_entries.size()) return;
+
+        const BrowserEntry entry = self->m_entries[idx];
+        if (entry.isDir) {
+            self->navigateTo(entry.path);
+        } else {
+            const std::string lvglPath = WallpaperManager::normalizeLvglPath(entry.path);
+            UIManager::getInstance().pushView(std::make_shared<WallpaperEditorView>(lvglPath));
+        }
+    }
+}
+
+void WallpaperConfigView::navigateTo(const std::string& dir) {
+    m_currentDir = dir.empty() ? "/sdcard" : dir;
+    refreshBrowserList();
+}
+
+void WallpaperConfigView::refreshBrowserList() {
+    if (!m_browserContainer || !lv_obj_is_valid(m_browserContainer)) return;
+
+    lv_obj_clean(m_browserContainer);
+    m_entries.clear();
+
+    if (m_pathLbl && lv_obj_is_valid(m_pathLbl)) {
+        std::string label = "Ruta: " + m_currentDir;
+        lv_label_set_text(m_pathLbl, label.c_str());
+    }
+
+    auto showEmptyCard = [this](const char* text) {
+        lv_obj_t* emptyCard = lv_obj_create(m_browserContainer);
+        lv_obj_set_width(emptyCard, lv_pct(100));
+        lv_obj_set_height(emptyCard, LV_SIZE_CONTENT);
+        DefaultTheme::applyRaisedCard(emptyCard, 12);
+        lv_obj_set_style_pad_all(emptyCard, 14, 0);
+
+        lv_obj_t* emptyLbl = lv_label_create(emptyCard);
+        lv_label_set_text(emptyLbl, text);
+        lv_obj_set_style_text_color(emptyLbl, DefaultTheme::getMutedTextColor(), 0);
+        lv_obj_set_style_text_align(emptyLbl, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_width(emptyLbl, lv_pct(100));
+        lv_obj_center(emptyLbl);
+    };
+
+    if (!cbdos::storage::isSdMounted()) {
+        showEmptyCard("MicroSD no detectada.\nInserta una tarjeta SD para explorar imagenes.");
+        return;
+    }
+
+    // Entrada para subir de nivel cuando no estamos en la raiz
+    if (m_currentDir != "/sdcard" && m_currentDir != "/sdcard/") {
+        BrowserEntry up;
+        up.path = parentDirOf(m_currentDir);
+        up.name = "..  (Subir carpeta)";
+        up.isDir = true;
+        up.isParent = true;
+        m_entries.push_back(std::move(up));
+    }
+
+    std::vector<BrowserEntry> dirs;
+    std::vector<BrowserEntry> files;
+
+    const auto rawEntries = cbdos::storage::listDir(m_currentDir.c_str());
+    for (const auto& entry : rawEntries) {
+        if (entry.isDeleted || entry.name.empty()) continue;
+
+        if (entry.isDirectory) {
+            if (isHiddenOrSystemDir(entry.name)) continue;
+            BrowserEntry be;
+            be.path = joinDirEntry(m_currentDir, entry.name);
+            be.name = entry.name;
+            be.isDir = true;
+            dirs.push_back(std::move(be));
+        } else if (isWallpaperExt(entry.name)) {
+            BrowserEntry be;
+            be.path = joinDirEntry(m_currentDir, entry.name);
+            be.name = entry.name;
+            be.isDir = false;
+            files.push_back(std::move(be));
+        }
+    }
+
+    auto byNameAsc = [](const BrowserEntry& a, const BrowserEntry& b) {
+        return toLowerCopy(a.name) < toLowerCopy(b.name);
+    };
+    std::sort(dirs.begin(), dirs.end(), byNameAsc);
+    std::sort(files.begin(), files.end(), byNameAsc);
+
+    for (auto& d : dirs) m_entries.push_back(std::move(d));
+    for (auto& f : files) m_entries.push_back(std::move(f));
+
+    const bool hasContent = !dirs.empty() || !files.empty();
+    for (size_t i = 0; i < m_entries.size(); ++i) {
+        const BrowserEntry& item = m_entries[i];
+
+        lv_obj_t* card = lv_button_create(m_browserContainer);
+        lv_obj_set_width(card, lv_pct(100));
+        lv_obj_set_height(card, 50);
+        DefaultTheme::applyButton(card, 12);
+        lv_obj_set_user_data(card, reinterpret_cast<void*>(static_cast<uintptr_t>(i)));
+        lv_obj_add_event_cb(card, browser_item_cb, LV_EVENT_CLICKED, this);
+
+        lv_obj_set_flex_flow(card, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_hor(card, 14, 0);
+
+        lv_obj_t* icon = lv_label_create(card);
+        if (item.isParent) {
+            lv_label_set_text(icon, LV_SYMBOL_UP);
+            lv_obj_set_style_text_color(icon, DefaultTheme::getMutedTextColor(), 0);
+        } else if (item.isDir) {
+            lv_label_set_text(icon, LV_SYMBOL_DIRECTORY);
+            lv_obj_set_style_text_color(icon, DefaultTheme::getPrimaryAccent(), 0);
+        } else {
+            lv_label_set_text(icon, LV_SYMBOL_IMAGE);
+            lv_obj_set_style_text_color(icon, DefaultTheme::getSecondaryAccent(), 0);
+        }
+        lv_obj_set_style_margin_right(icon, 12, 0);
+
+        lv_obj_t* lbl = lv_label_create(card);
+        lv_label_set_text(lbl, item.name.c_str());
+        lv_label_set_long_mode(lbl, LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_flex_grow(lbl, 1);
+        lv_obj_set_style_text_color(lbl, DefaultTheme::getTextColor(), 0);
+    }
+
+    if (!hasContent) {
+        showEmptyCard("Sin carpetas ni imagenes aqui (*.jpg, *.png, *.bmp, *.bin).\nToca 'MicroSD /' o sube de carpeta.");
     }
 }
 
@@ -64,159 +291,43 @@ bool WallpaperConfigView::onCreate(lv_obj_t* parent) {
     lv_obj_set_style_bg_opa(m_container, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(m_container, 0, 0);
 
-    // 1. Botón Fondo Animado: Constelación Neón
-    lv_obj_t* animConstCard = lv_button_create(m_container);
-    lv_obj_set_width(animConstCard, lv_pct(100));
-    lv_obj_set_height(animConstCard, 54);
-    DefaultTheme::applyButton(animConstCard, 14);
-    lv_obj_set_user_data(animConstCard, (void*)"animated_constellation");
-    lv_obj_add_event_cb(animConstCard, animated_btn_cb, LV_EVENT_CLICKED, NULL);
+    auto addAnimatedCard = [this](const char* symbol, uint32_t colorHex, const char* title, const char* modeId) {
+        lv_obj_t* card = lv_button_create(m_container);
+        lv_obj_set_width(card, lv_pct(100));
+        lv_obj_set_height(card, 50);
+        DefaultTheme::applyButton(card, 14);
+        lv_obj_set_user_data(card, const_cast<char*>(modeId));
+        lv_obj_add_event_cb(card, animated_btn_cb, LV_EVENT_CLICKED, nullptr);
 
-    lv_obj_set_flex_flow(animConstCard, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(animConstCard, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_hor(animConstCard, 16, 0);
+        lv_obj_set_flex_flow(card, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_hor(card, 16, 0);
 
-    lv_obj_t* iconConst = lv_label_create(animConstCard);
-    lv_label_set_text(iconConst, LV_SYMBOL_REFRESH);
-    lv_obj_set_style_text_color(iconConst, lv_color_hex(0x00e5ff), 0);
-    lv_obj_set_style_margin_right(iconConst, 12, 0);
+        lv_obj_t* icon = lv_label_create(card);
+        lv_label_set_text(icon, symbol);
+        lv_obj_set_style_text_color(icon, lv_color_hex(colorHex), 0);
+        lv_obj_set_style_margin_right(icon, 12, 0);
 
-    lv_obj_t* lblConst = lv_label_create(animConstCard);
-    lv_label_set_text(lblConst, "Animado: Constelación Neón");
-    lv_obj_set_style_text_color(lblConst, DefaultTheme::getTextColor(), 0);
+        lv_obj_t* lbl = lv_label_create(card);
+        lv_label_set_text(lbl, title);
+        lv_obj_set_style_text_color(lbl, DefaultTheme::getTextColor(), 0);
+    };
 
-    // 2. Botón Fondo Animado: Ondas Neón
-    lv_obj_t* animWavesCard = lv_button_create(m_container);
-    lv_obj_set_width(animWavesCard, lv_pct(100));
-    lv_obj_set_height(animWavesCard, 54);
-    DefaultTheme::applyButton(animWavesCard, 14);
-    lv_obj_set_user_data(animWavesCard, (void*)"animated_waves");
-    lv_obj_add_event_cb(animWavesCard, animated_btn_cb, LV_EVENT_CLICKED, NULL);
+    // 1. Fondos animados vectoriales
+    addAnimatedCard(LV_SYMBOL_REFRESH,  0x00e5ff, "Animado: Constelacion Neon",     "animated_constellation");
+    addAnimatedCard(LV_SYMBOL_CHARGE,   0x9d4edd, "Animado: Ondas Neon",            "animated_waves");
+    addAnimatedCard(LV_SYMBOL_DRIVE,    0xef233c, "Animado: Carrito Comic 2D",      "animated_comic");
+    addAnimatedCard(LV_SYMBOL_EYE_OPEN, 0xd4ff00, "Animado: Luciernagas Bosque",    "animated_fireflies");
+    addAnimatedCard(LV_SYMBOL_EDIT,     0x00f5d4, "Animado: Particulas Touch",      "animated_touch");
+    addAnimatedCard(LV_SYMBOL_POWER,    0xff007f, "Animado: Synthwave 80s Grid",    "animated_synthwave");
+    addAnimatedCard(LV_SYMBOL_SETTINGS, 0x00ff41, "Animado: Matrix Code Rain",      "animated_matrix");
 
-    lv_obj_set_flex_flow(animWavesCard, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(animWavesCard, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_hor(animWavesCard, 16, 0);
-
-    lv_obj_t* iconWaves = lv_label_create(animWavesCard);
-    lv_label_set_text(iconWaves, LV_SYMBOL_CHARGE);
-    lv_obj_set_style_text_color(iconWaves, lv_color_hex(0x9d4edd), 0);
-    lv_obj_set_style_margin_right(iconWaves, 12, 0);
-
-    lv_obj_t* lblWaves = lv_label_create(animWavesCard);
-    lv_label_set_text(lblWaves, "Animado: Ondas Neón");
-    lv_obj_set_style_text_color(lblWaves, DefaultTheme::getTextColor(), 0);
-
-    // 3. Botón Fondo Animado: Carrito Cómic 2D
-    lv_obj_t* animComicCard = lv_button_create(m_container);
-    lv_obj_set_width(animComicCard, lv_pct(100));
-    lv_obj_set_height(animComicCard, 54);
-    DefaultTheme::applyButton(animComicCard, 14);
-    lv_obj_set_user_data(animComicCard, (void*)"animated_comic");
-    lv_obj_add_event_cb(animComicCard, animated_btn_cb, LV_EVENT_CLICKED, NULL);
-
-    lv_obj_set_flex_flow(animComicCard, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(animComicCard, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_hor(animComicCard, 16, 0);
-
-    lv_obj_t* iconComic = lv_label_create(animComicCard);
-    lv_label_set_text(iconComic, LV_SYMBOL_DRIVE);
-    lv_obj_set_style_text_color(iconComic, lv_color_hex(0xef233c), 0);
-    lv_obj_set_style_margin_right(iconComic, 12, 0);
-
-    lv_obj_t* lblComic = lv_label_create(animComicCard);
-    lv_label_set_text(lblComic, "Animado: Carrito Cómic 2D");
-    lv_obj_set_style_text_color(lblComic, DefaultTheme::getTextColor(), 0);
-
-    // 4. Botón Fondo Animado: Luciérnagas en el Bosque
-    lv_obj_t* animFfCard = lv_button_create(m_container);
-    lv_obj_set_width(animFfCard, lv_pct(100));
-    lv_obj_set_height(animFfCard, 54);
-    DefaultTheme::applyButton(animFfCard, 14);
-    lv_obj_set_user_data(animFfCard, (void*)"animated_fireflies");
-    lv_obj_add_event_cb(animFfCard, animated_btn_cb, LV_EVENT_CLICKED, NULL);
-
-    lv_obj_set_flex_flow(animFfCard, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(animFfCard, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_hor(animFfCard, 16, 0);
-
-    lv_obj_t* iconFf = lv_label_create(animFfCard);
-    lv_label_set_text(iconFf, LV_SYMBOL_EYE_OPEN);
-    lv_obj_set_style_text_color(iconFf, lv_color_hex(0xd4ff00), 0);
-    lv_obj_set_style_margin_right(iconFf, 12, 0);
-
-    lv_obj_t* lblFf = lv_label_create(animFfCard);
-    lv_label_set_text(lblFf, "Animado: Luciérnagas Bosque");
-    lv_obj_set_style_text_color(lblFf, DefaultTheme::getTextColor(), 0);
-
-    // 5. Botón Fondo Animado: Touch Swarm Magnético
-    lv_obj_t* animTouchCard = lv_button_create(m_container);
-    lv_obj_set_width(animTouchCard, lv_pct(100));
-    lv_obj_set_height(animTouchCard, 54);
-    DefaultTheme::applyButton(animTouchCard, 14);
-    lv_obj_set_user_data(animTouchCard, (void*)"animated_touch");
-    lv_obj_add_event_cb(animTouchCard, animated_btn_cb, LV_EVENT_CLICKED, NULL);
-
-    lv_obj_set_flex_flow(animTouchCard, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(animTouchCard, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_hor(animTouchCard, 16, 0);
-
-    lv_obj_t* iconTouch = lv_label_create(animTouchCard);
-    lv_label_set_text(iconTouch, LV_SYMBOL_EDIT);
-    lv_obj_set_style_text_color(iconTouch, lv_color_hex(0x00f5d4), 0);
-    lv_obj_set_style_margin_right(iconTouch, 12, 0);
-
-    lv_obj_t* lblTouch = lv_label_create(animTouchCard);
-    lv_label_set_text(lblTouch, "Animado: Partículas Touch Magnet");
-    lv_obj_set_style_text_color(lblTouch, DefaultTheme::getTextColor(), 0);
-
-    // 6. Botón Fondo Animado: Synthwave 80s Grid 3D
-    lv_obj_t* animSynthCard = lv_button_create(m_container);
-    lv_obj_set_width(animSynthCard, lv_pct(100));
-    lv_obj_set_height(animSynthCard, 54);
-    DefaultTheme::applyButton(animSynthCard, 14);
-    lv_obj_set_user_data(animSynthCard, (void*)"animated_synthwave");
-    lv_obj_add_event_cb(animSynthCard, animated_btn_cb, LV_EVENT_CLICKED, NULL);
-
-    lv_obj_set_flex_flow(animSynthCard, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(animSynthCard, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_hor(animSynthCard, 16, 0);
-
-    lv_obj_t* iconSynth = lv_label_create(animSynthCard);
-    lv_label_set_text(iconSynth, LV_SYMBOL_POWER);
-    lv_obj_set_style_text_color(iconSynth, lv_color_hex(0xff007f), 0);
-    lv_obj_set_style_margin_right(iconSynth, 12, 0);
-
-    lv_obj_t* lblSynth = lv_label_create(animSynthCard);
-    lv_label_set_text(lblSynth, "Animado: Synthwave 80s Grid");
-    lv_obj_set_style_text_color(lblSynth, DefaultTheme::getTextColor(), 0);
-
-    // 7. Botón Fondo Animado: Matrix Code Rain
-    lv_obj_t* animMatrixCard = lv_button_create(m_container);
-    lv_obj_set_width(animMatrixCard, lv_pct(100));
-    lv_obj_set_height(animMatrixCard, 54);
-    DefaultTheme::applyButton(animMatrixCard, 14);
-    lv_obj_set_user_data(animMatrixCard, (void*)"animated_matrix");
-    lv_obj_add_event_cb(animMatrixCard, animated_btn_cb, LV_EVENT_CLICKED, NULL);
-
-    lv_obj_set_flex_flow(animMatrixCard, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(animMatrixCard, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_hor(animMatrixCard, 16, 0);
-
-    lv_obj_t* iconMatrix = lv_label_create(animMatrixCard);
-    lv_label_set_text(iconMatrix, LV_SYMBOL_SETTINGS);
-    lv_obj_set_style_text_color(iconMatrix, lv_color_hex(0x00ff41), 0);
-    lv_obj_set_style_margin_right(iconMatrix, 12, 0);
-
-    lv_obj_t* lblMatrix = lv_label_create(animMatrixCard);
-    lv_label_set_text(lblMatrix, "Animado: Matrix Code Rain");
-    lv_obj_set_style_text_color(lblMatrix, DefaultTheme::getTextColor(), 0);
-
-    // 8. Boton Restaurar animado por defecto (borra RGB de SPIFFS si existia)
+    // 2. Boton restaurar animado por defecto (borra /spiffs/wallpaper.bin)
     lv_obj_t* defaultCard = lv_button_create(m_container);
     lv_obj_set_width(defaultCard, lv_pct(100));
-    lv_obj_set_height(defaultCard, 54);
+    lv_obj_set_height(defaultCard, 50);
     DefaultTheme::applyButton(defaultCard, 14);
-    lv_obj_add_event_cb(defaultCard, default_btn_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_event_cb(defaultCard, default_btn_cb, LV_EVENT_CLICKED, nullptr);
 
     lv_obj_set_flex_flow(defaultCard, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(defaultCard, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -231,59 +342,89 @@ bool WallpaperConfigView::onCreate(lv_obj_t* parent) {
     lv_label_set_text(lblDef, "Restaurar animado por defecto");
     lv_obj_set_style_text_color(lblDef, DefaultTheme::getTextColor(), 0);
 
-    // 2. Separador de sección
+    // 3. Re-aplicar fondo guardado en Flash interna (si existe)
+    if (WallpaperManager::getInstance().hasSavedFlashWallpaper()) {
+        lv_obj_t* savedCard = lv_button_create(m_container);
+        lv_obj_set_width(savedCard, lv_pct(100));
+        lv_obj_set_height(savedCard, 52);
+        DefaultTheme::applyButton(savedCard, 14);
+        lv_obj_set_style_border_color(savedCard, DefaultTheme::getPrimaryAccent(), 0);
+        lv_obj_set_style_border_width(savedCard, 2, 0);
+        lv_obj_add_event_cb(savedCard, saved_flash_btn_cb, LV_EVENT_CLICKED, nullptr);
+
+        lv_obj_set_flex_flow(savedCard, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(savedCard, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_hor(savedCard, 16, 0);
+
+        lv_obj_t* iconSaved = lv_label_create(savedCard);
+        lv_label_set_text(iconSaved, LV_SYMBOL_SAVE);
+        lv_obj_set_style_text_color(iconSaved, DefaultTheme::getPrimaryAccent(), 0);
+        lv_obj_set_style_margin_right(iconSaved, 12, 0);
+
+        lv_obj_t* lblSaved = lv_label_create(savedCard);
+        lv_label_set_text(lblSaved, "Aplicar fondo guardado en Flash");
+        lv_obj_set_style_text_color(lblSaved, DefaultTheme::getTextColor(), 0);
+    }
+
+    // 4. Explorador de imagenes en memoria
     lv_obj_t* secLbl = lv_label_create(m_container);
-    lv_label_set_text(secLbl, "Fondos en MicroSD (/wallpapers/):");
+    lv_label_set_text(secLbl, "Explorar imagenes en memoria:");
     lv_obj_set_style_text_color(secLbl, DefaultTheme::getMutedTextColor(), 0);
     lv_obj_set_style_text_font(secLbl, &lv_font_montserrat_14, 0);
-    lv_obj_set_style_margin_top(secLbl, 10, 0);
+    lv_obj_set_style_margin_top(secLbl, 8, 0);
 
-    // 3. Obtener lista de wallpapers desde la MicroSD
-    std::vector<std::string> wallpapers = WallpaperManager::getInstance().getAvailableWallpapers();
+    // Barra de accesos rapidos
+    lv_obj_t* navRow = lv_obj_create(m_container);
+    lv_obj_set_width(navRow, lv_pct(100));
+    lv_obj_set_height(navRow, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(navRow, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(navRow, 0, 0);
+    lv_obj_set_style_pad_all(navRow, 0, 0);
+    lv_obj_set_style_pad_column(navRow, 6, 0);
+    lv_obj_set_flex_flow(navRow, LV_FLEX_FLOW_ROW);
+    DefaultTheme::disableScroll(navRow);
 
-    if (wallpapers.empty()) {
-        lv_obj_t* emptyCard = lv_obj_create(m_container);
-        lv_obj_set_width(emptyCard, lv_pct(100));
-        DefaultTheme::applyRaisedCard(emptyCard, 12);
-        lv_obj_set_style_pad_all(emptyCard, 14, 0);
+    lv_obj_t* btnRoot = createNavChip(navRow, LV_SYMBOL_SD_CARD " MicroSD /", quick_nav_btn_cb, this);
+    lv_obj_set_user_data(btnRoot, const_cast<char*>("/sdcard"));
 
-        lv_obj_t* emptyLbl = lv_label_create(emptyCard);
-        lv_label_set_text(emptyLbl, "No se encontraron imagenes en\n/wallpapers/ (*.bin, *.bmp, *.jpg)");
-        lv_obj_set_style_text_color(emptyLbl, DefaultTheme::getMutedTextColor(), 0);
-        lv_obj_set_style_text_align(emptyLbl, LV_TEXT_ALIGN_CENTER, 0);
-        lv_obj_center(emptyLbl);
-    } else {
-        for (size_t i = 0; i < wallpapers.size(); i++) {
-            const std::string& fullPath = wallpapers[i];
-            
-            size_t slashPos = fullPath.find_last_of('/');
-            std::string filename = (slashPos != std::string::npos) ? fullPath.substr(slashPos + 1) : fullPath;
+    lv_obj_t* btnWp = createNavChip(navRow, LV_SYMBOL_DIRECTORY " /wallpapers", quick_nav_btn_cb, this);
+    lv_obj_set_user_data(btnWp, const_cast<char*>("/sdcard/wallpapers"));
 
-            lv_obj_t* card = lv_button_create(m_container);
-            lv_obj_set_width(card, lv_pct(100));
-            lv_obj_set_height(card, 54);
-            DefaultTheme::applyButton(card, 14);
+    createNavChip(navRow, LV_SYMBOL_IMAGE " Galeria", open_gallery_btn_cb, this);
 
-            char* pathCopy = strdup(fullPath.c_str());
-            lv_obj_set_user_data(card, (void*)pathCopy);
-            lv_obj_add_event_cb(card, wallpaper_select_cb, LV_EVENT_CLICKED, NULL);
+    m_pathLbl = lv_label_create(m_container);
+    lv_obj_set_width(m_pathLbl, lv_pct(100));
+    lv_label_set_long_mode(m_pathLbl, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_style_text_color(m_pathLbl, DefaultTheme::getMutedTextColor(), 0);
+    lv_obj_set_style_text_font(m_pathLbl, &lv_font_montserrat_12, 0);
 
-            lv_obj_set_flex_flow(card, LV_FLEX_FLOW_ROW);
-            lv_obj_set_flex_align(card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-            lv_obj_set_style_pad_hor(card, 16, 0);
+    m_browserContainer = lv_obj_create(m_container);
+    lv_obj_set_width(m_browserContainer, lv_pct(100));
+    lv_obj_set_height(m_browserContainer, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(m_browserContainer, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(m_browserContainer, 0, 0);
+    lv_obj_set_style_pad_all(m_browserContainer, 0, 0);
+    lv_obj_set_style_pad_row(m_browserContainer, 8, 0);
+    lv_obj_set_flex_flow(m_browserContainer, LV_FLEX_FLOW_COLUMN);
+    DefaultTheme::disableScroll(m_browserContainer);
 
-            lv_obj_t* icon = lv_label_create(card);
-            lv_label_set_text(icon, LV_SYMBOL_FILE);
-            lv_obj_set_style_text_color(icon, DefaultTheme::getSecondaryAccent(), 0);
-            lv_obj_set_style_margin_right(icon, 12, 0);
-
-            lv_obj_t* lbl = lv_label_create(card);
-            lv_label_set_text(lbl, filename.c_str());
-            lv_obj_set_style_text_color(lbl, DefaultTheme::getTextColor(), 0);
+    // Iniciar en /sdcard/wallpapers si existe y tiene elementos; si no, en la raiz /sdcard
+    m_currentDir = "/sdcard";
+    if (cbdos::storage::isSdMounted()) {
+        const auto wpEntries = cbdos::storage::listDir("/sdcard/wallpapers");
+        if (!wpEntries.empty()) {
+            m_currentDir = "/sdcard/wallpapers";
         }
     }
 
+    refreshBrowserList();
     return true;
+}
+
+void WallpaperConfigView::onDestroy() {
+    m_entries.clear();
+    m_pathLbl = nullptr;
+    m_browserContainer = nullptr;
 }
 
 } // namespace ui
