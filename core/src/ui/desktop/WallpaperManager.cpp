@@ -170,14 +170,19 @@ FitMapping computeFitMapping(uint32_t srcW, uint32_t srcH,
     return m;
 }
 
-void fillRgb565Buffer(uint16_t* dst, uint32_t dstW, uint32_t dstH, uint16_t color) {
-    const size_t total = static_cast<size_t>(dstW) * dstH;
-    if (color == 0) {
-        std::memset(dst, 0, total * sizeof(uint16_t));
-        return;
-    }
-    for (size_t i = 0; i < total; ++i) {
-        dst[i] = color;
+void fillRgb565Buffer(uint16_t* dst, uint32_t dstW, uint32_t dstH, uint16_t color, uint32_t dstStrideBytes = 0) {
+    const uint32_t rowBytes = dstW * sizeof(uint16_t);
+    const uint32_t stride = (dstStrideBytes >= rowBytes) ? dstStrideBytes : rowBytes;
+    uint8_t* base = reinterpret_cast<uint8_t*>(dst);
+    for (uint32_t y = 0; y < dstH; ++y) {
+        uint16_t* row = reinterpret_cast<uint16_t*>(base + static_cast<size_t>(y) * stride);
+        if (color == 0) {
+            std::memset(row, 0, rowBytes);
+        } else {
+            for (uint32_t x = 0; x < dstW; ++x) {
+                row[x] = color;
+            }
+        }
     }
 }
 
@@ -188,7 +193,8 @@ void copyBandMappedToRgb565(const lv_draw_buf_t* decoded,
                             uint32_t dstH,
                             uint32_t srcW,
                             uint32_t srcH,
-                            const FitMapping& map) {
+                            const FitMapping& map,
+                            uint32_t dstStrideBytes = 0) {
     if (!decoded || !decoded->data || !dst) return;
 
     const lv_color_format_t fmt = static_cast<lv_color_format_t>(decoded->header.cf);
@@ -204,6 +210,8 @@ void copyBandMappedToRgb565(const lv_draw_buf_t* decoded,
     if (decW <= 0 || decH <= 0) return;
 
     const uint32_t srcStride = decoded->header.stride;
+    const uint32_t dstStride = (dstStrideBytes >= dstW * sizeof(uint16_t)) ? dstStrideBytes : (dstW * sizeof(uint16_t));
+    uint8_t* dstBase = reinterpret_cast<uint8_t*>(dst);
     const int32_t maxSrcX = static_cast<int32_t>(srcW) - 1;
     const int32_t maxSrcY = static_cast<int32_t>(srcH) - 1;
 
@@ -217,7 +225,7 @@ void copyBandMappedToRgb565(const lv_draw_buf_t* decoded,
         if (localY < 0 || localY >= decH) continue;
 
         const uint8_t* srcRow = decoded->data + static_cast<size_t>(localY) * srcStride;
-        uint16_t* dstRow = dst + static_cast<size_t>(dy) * dstW;
+        uint16_t* dstRow = reinterpret_cast<uint16_t*>(dstBase + static_cast<size_t>(dy) * dstStride);
 
         for (int32_t dx = map.dstX0; dx < map.dstX1; ++dx) {
             if (dx < 0 || dx >= static_cast<int32_t>(dstW)) continue;
@@ -239,7 +247,8 @@ bool decodeBinFitted(const std::string& lvglPath,
                      uint32_t dstH,
                      const WallpaperFitOptions& options,
                      uint32_t* outOrigW,
-                     uint32_t* outOrigH) {
+                     uint32_t* outOrigH,
+                     uint32_t dstStrideBytes = 0) {
     lv_fs_file_t f;
     if (lv_fs_open(&f, lvglPath.c_str(), LV_FS_MODE_RD) != LV_FS_RES_OK) {
         CBD_LOG_E(TAG, "No se pudo abrir archivo BIN via LVGL FS: %s", lvglPath.c_str());
@@ -294,8 +303,10 @@ bool decodeBinFitted(const std::string& lvglPath,
         return false;
     }
 
-    fillRgb565Buffer(dst, dstW, dstH, options.bgRgb565);
+    fillRgb565Buffer(dst, dstW, dstH, options.bgRgb565, dstStrideBytes);
     const FitMapping map = computeFitMapping(srcW, srcH, dstW, dstH, options);
+    const uint32_t dstStride = (dstStrideBytes >= dstW * sizeof(uint16_t)) ? dstStrideBytes : (dstW * sizeof(uint16_t));
+    uint8_t* dstBase = reinterpret_cast<uint8_t*>(dst);
     const int32_t maxSrcX = static_cast<int32_t>(srcW) - 1;
     const int32_t maxSrcY = static_cast<int32_t>(srcH) - 1;
 
@@ -317,7 +328,7 @@ bool decodeBinFitted(const std::string& lvglPath,
             cachedY = sy;
         }
 
-        uint16_t* dstRow = dst + static_cast<size_t>(dy) * dstW;
+        uint16_t* dstRow = reinterpret_cast<uint16_t*>(dstBase + static_cast<size_t>(dy) * dstStride);
         for (int32_t dx = map.dstX0; dx < map.dstX1; ++dx) {
             if (dx < 0 || dx >= static_cast<int32_t>(dstW)) continue;
             const int32_t sx = clampInt(static_cast<int32_t>(map.srcX0 + (dx - map.dstX0) * map.srcStepX),
@@ -337,7 +348,8 @@ bool decodeLvglImageFitted(const std::string& lvglPath,
                            uint32_t dstH,
                            const WallpaperFitOptions& options,
                            uint32_t* outOrigW,
-                           uint32_t* outOrigH) {
+                           uint32_t* outOrigH,
+                           uint32_t dstStrideBytes = 0) {
     lv_image_decoder_dsc_t dsc{};
     lv_image_decoder_args_t args{};
     args.no_cache = true;
@@ -357,7 +369,7 @@ bool decodeLvglImageFitted(const std::string& lvglPath,
     if (outOrigW) *outOrigW = static_cast<uint32_t>(srcW);
     if (outOrigH) *outOrigH = static_cast<uint32_t>(srcH);
 
-    fillRgb565Buffer(dst, dstW, dstH, options.bgRgb565);
+    fillRgb565Buffer(dst, dstW, dstH, options.bgRgb565, dstStrideBytes);
     const FitMapping map = computeFitMapping(static_cast<uint32_t>(srcW),
                                              static_cast<uint32_t>(srcH),
                                              dstW, dstH, options);
@@ -368,7 +380,7 @@ bool decodeLvglImageFitted(const std::string& lvglPath,
         // Decodificador de imagen completa (ej. LodePNG)
         lv_area_t fullDecoded{0, 0, srcW - 1, srcH - 1};
         copyBandMappedToRgb565(dsc.decoded, fullDecoded, dst, dstW, dstH,
-                               static_cast<uint32_t>(srcW), static_cast<uint32_t>(srcH), map);
+                               static_cast<uint32_t>(srcW), static_cast<uint32_t>(srcH), map, dstStrideBytes);
         anyDecoded = true;
     } else {
         // Decodificador incremental por bandas (ej. TJPGD / BMP)
@@ -392,7 +404,7 @@ bool decodeLvglImageFitted(const std::string& lvglPath,
             prevArea = decodedArea;
 
             copyBandMappedToRgb565(dsc.decoded, decodedArea, dst, dstW, dstH,
-                                   static_cast<uint32_t>(srcW), static_cast<uint32_t>(srcH), map);
+                                   static_cast<uint32_t>(srcW), static_cast<uint32_t>(srcH), map, dstStrideBytes);
             anyDecoded = true;
         }
     }
@@ -407,13 +419,48 @@ bool decodeFileFitted(const std::string& path,
                       uint32_t dstH,
                       const WallpaperFitOptions& options,
                       uint32_t* outOrigW = nullptr,
-                      uint32_t* outOrigH = nullptr) {
+                      uint32_t* outOrigH = nullptr,
+                      uint32_t dstStrideBytes = 0) {
     const std::string lvglPath = WallpaperManager::normalizeLvglPath(path);
     const std::string lower = toLowerCopy(lvglPath);
     if (endsWith(lower, ".bin")) {
-        return decodeBinFitted(lvglPath, dst, dstW, dstH, options, outOrigW, outOrigH);
+        return decodeBinFitted(lvglPath, dst, dstW, dstH, options, outOrigW, outOrigH, dstStrideBytes);
     }
-    return decodeLvglImageFitted(lvglPath, dst, dstW, dstH, options, outOrigW, outOrigH);
+    return decodeLvglImageFitted(lvglPath, dst, dstW, dstH, options, outOrigW, outOrigH, dstStrideBytes);
+}
+
+bool readDrawBufPixels(FILE* f, lv_draw_buf_t* buf, uint32_t width, uint32_t height) {
+    if (!f || !buf || !buf->data) return false;
+    const size_t rowBytes = static_cast<size_t>(width) * sizeof(uint16_t);
+    const uint32_t stride = buf->header.stride;
+    if (stride == rowBytes) {
+        const size_t totalBytes = rowBytes * height;
+        return std::fread(buf->data, 1, totalBytes, f) == totalBytes;
+    }
+    for (uint32_t y = 0; y < height; ++y) {
+        uint8_t* row = buf->data + static_cast<size_t>(y) * stride;
+        if (std::fread(row, 1, rowBytes, f) != rowBytes) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool writeDrawBufPixels(FILE* f, const lv_draw_buf_t* buf, uint32_t width, uint32_t height) {
+    if (!f || !buf || !buf->data) return false;
+    const size_t rowBytes = static_cast<size_t>(width) * sizeof(uint16_t);
+    const uint32_t stride = buf->header.stride;
+    if (stride == rowBytes) {
+        const size_t totalBytes = rowBytes * height;
+        return std::fwrite(buf->data, 1, totalBytes, f) == totalBytes;
+    }
+    for (uint32_t y = 0; y < height; ++y) {
+        const uint8_t* row = buf->data + static_cast<size_t>(y) * stride;
+        if (std::fwrite(row, 1, rowBytes, f) != rowBytes) {
+            return false;
+        }
+    }
+    return true;
 }
 
 bool probeImageDimensions(const std::string& lvglPath, uint32_t& outW, uint32_t& outH) {
@@ -461,18 +508,16 @@ bool probeImageDimensions(const std::string& lvglPath, uint32_t& outW, uint32_t&
 
 WallpaperManager::WallpaperManager()
 #if defined(CONFIG_CBDOS_PROFILE_RED)
-    : currentPath("animated_matrix"), hasCustomWallpaper(false), customBuffer(nullptr) {
+    : currentPath("animated_matrix"), hasCustomWallpaper(false), customDrawBuf(nullptr) {
 #else
-    : currentPath("animated_constellation"), hasCustomWallpaper(false), customBuffer(nullptr) {
+    : currentPath("animated_constellation"), hasCustomWallpaper(false), customDrawBuf(nullptr) {
 #endif
-    std::memset(&customDsc, 0, sizeof(customDsc));
 }
 
 WallpaperManager::~WallpaperManager() {
-    if (customBuffer) {
-        cbdos::mem::free_mem(customBuffer);
-        customBuffer = nullptr;
-        customBufferSize = 0;
+    if (customDrawBuf) {
+        lv_draw_buf_destroy(customDrawBuf);
+        customDrawBuf = nullptr;
         customWidth = 0;
         customHeight = 0;
     }
@@ -607,45 +652,36 @@ void WallpaperManager::freeDecodedImage(WallpaperDecodedImage& img) {
 
 bool WallpaperManager::ensureBufferAllocated(uint32_t width, uint32_t height) {
     if (width == 0 || height == 0) return false;
-    const size_t needed = static_cast<size_t>(width) * height * sizeof(uint16_t);
 
-    if (customBuffer && customBufferSize == needed &&
-        customWidth == width && customHeight == height) {
+    if (customDrawBuf && customWidth == width && customHeight == height) {
         return true;
     }
 
-    if (customBuffer) {
-        cbdos::mem::free_mem(customBuffer);
-        customBuffer = nullptr;
-        customBufferSize = 0;
+    if (m_parent && lv_obj_is_valid(m_parent)) {
+        lv_obj_set_style_bg_image_src(m_parent, nullptr, 0);
+    }
+
+    if (customDrawBuf) {
+        lv_draw_buf_destroy(customDrawBuf);
+        customDrawBuf = nullptr;
         customWidth = 0;
         customHeight = 0;
     }
 
-    customBuffer = static_cast<uint8_t*>(cbdos::mem::alloc_psram(needed));
-    if (!customBuffer) {
-        CBD_LOG_E(TAG, "No se pudo asignar %u bytes en PSRAM para el fondo (%ux%u)",
-                  static_cast<unsigned>(needed),
+    customDrawBuf = lv_draw_buf_create(width, height, LV_COLOR_FORMAT_RGB565, 0);
+    if (!customDrawBuf || !customDrawBuf->data) {
+        if (customDrawBuf) {
+            lv_draw_buf_destroy(customDrawBuf);
+            customDrawBuf = nullptr;
+        }
+        CBD_LOG_E(TAG, "No se pudo crear lv_draw_buf alineado para el fondo (%ux%u)",
                   static_cast<unsigned>(width),
                   static_cast<unsigned>(height));
         return false;
     }
 
-    customBufferSize = needed;
     customWidth = width;
     customHeight = height;
-
-    std::memset(&customDsc, 0, sizeof(customDsc));
-    customDsc.header.magic = LV_IMAGE_HEADER_MAGIC;
-    customDsc.header.cf = LV_COLOR_FORMAT_RGB565;
-    customDsc.header.flags = 0;
-    customDsc.header.w = width;
-    customDsc.header.h = height;
-    customDsc.header.stride = width * 2;
-    customDsc.header.reserved_2 = 0;
-    customDsc.data_size = needed;
-    customDsc.data = customBuffer;
-    customDsc.reserved = nullptr;
     return true;
 }
 
@@ -675,13 +711,15 @@ bool WallpaperManager::loadFromFlash() {
             std::fclose(f);
             return false;
         }
-        const size_t rd = std::fread(customBuffer, 1, hdr.dataSize, f);
+        const bool ok = readDrawBufPixels(f, customDrawBuf, hdr.width, hdr.height);
         std::fclose(f);
-        if (rd == hdr.dataSize) {
+        if (ok) {
+            lv_draw_buf_flush_cache(customDrawBuf, nullptr);
             hasCustomWallpaper = true;
-            CBD_LOG_I(TAG, "Fondo WPB1 (%ux%u) cargado desde %s",
+            CBD_LOG_I(TAG, "Fondo WPB1 (%ux%u, stride=%u) cargado desde %s",
                       static_cast<unsigned>(hdr.width),
                       static_cast<unsigned>(hdr.height),
+                      static_cast<unsigned>(customDrawBuf->header.stride),
                       FLASH_WALLPAPER_PATH);
             return true;
         }
@@ -695,9 +733,10 @@ bool WallpaperManager::loadFromFlash() {
             std::fclose(f);
             return false;
         }
-        const size_t rd = std::fread(customBuffer, 1, LEGACY_BUFFER_SIZE, f);
+        const bool ok = readDrawBufPixels(f, customDrawBuf, LEGACY_WIDTH, LEGACY_HEIGHT);
         std::fclose(f);
-        if (rd == LEGACY_BUFFER_SIZE) {
+        if (ok) {
+            lv_draw_buf_flush_cache(customDrawBuf, nullptr);
             hasCustomWallpaper = true;
             CBD_LOG_I(TAG, "Fondo legacy 320x480 cargado desde %s", FLASH_WALLPAPER_PATH);
             return true;
@@ -772,9 +811,9 @@ void WallpaperManager::applyWallpaper(lv_obj_t* parent) {
         lv_obj_set_style_bg_image_src(parent, nullptr, 0);
         cbdos::ui::AnimatedWallpaper::getInstance().setStyle(cbdos::ui::AnimatedWallpaper::Style::MatrixRain);
         cbdos::ui::AnimatedWallpaper::getInstance().init(parent);
-    } else if (hasCustomWallpaper && customBuffer) {
+    } else if (hasCustomWallpaper && customDrawBuf) {
         cbdos::ui::AnimatedWallpaper::getInstance().destroy();
-        lv_obj_set_style_bg_image_src(parent, &customDsc, 0);
+        lv_obj_set_style_bg_image_src(parent, customDrawBuf, 0);
         lv_obj_set_style_bg_image_opa(parent, LV_OPA_COVER, 0);
     } else {
         lv_obj_set_style_bg_image_src(parent, nullptr, 0);
@@ -827,14 +866,19 @@ bool WallpaperManager::setWallpaper(const std::string& path, const WallpaperFitO
         return false;
     }
 
-    uint16_t* dst = reinterpret_cast<uint16_t*>(customBuffer);
-    if (!decodeFileFitted(path, dst, targetW, targetH, options)) {
+    uint16_t* dst = reinterpret_cast<uint16_t*>(customDrawBuf->data);
+    if (!decodeFileFitted(path, dst, targetW, targetH, options, nullptr, nullptr, customDrawBuf->header.stride)) {
         CBD_LOG_E(TAG, "ERROR: No se pudo decodificar/adaptar %s a %ux%u",
                   path.c_str(),
                   static_cast<unsigned>(targetW),
                   static_cast<unsigned>(targetH));
         return false;
     }
+
+    // Volcar cache L2 -> PSRAM para coherencia DMA/PPA antes de mostrar o guardar
+    lv_draw_buf_flush_cache(customDrawBuf, nullptr);
+
+    const uint32_t packedBytes = targetW * targetH * static_cast<uint32_t>(sizeof(uint16_t));
 
     // Guardar copia adaptada con cabecera WPB1 en Flash interna (nunca toca la SD original)
     FILE* flashFile = std::fopen(FLASH_WALLPAPER_PATH, "wb");
@@ -845,17 +889,17 @@ bool WallpaperManager::setWallpaper(const std::string& path, const WallpaperFitO
         hdr.height = static_cast<uint16_t>(targetH);
         hdr.cf = static_cast<uint16_t>(LV_COLOR_FORMAT_RGB565);
         hdr.flags = 0;
-        hdr.dataSize = static_cast<uint32_t>(customBufferSize);
+        hdr.dataSize = packedBytes;
 
         const size_t wh = std::fwrite(&hdr, 1, sizeof(hdr), flashFile);
-        const size_t wd = std::fwrite(customBuffer, 1, customBufferSize, flashFile);
+        const bool wdOk = writeDrawBufPixels(flashFile, customDrawBuf, targetW, targetH);
         std::fclose(flashFile);
-        if (wh == sizeof(hdr) && wd == customBufferSize) {
+        if (wh == sizeof(hdr) && wdOk) {
             CBD_LOG_I(TAG, "Fondo guardado en %s (%ux%u, %u bytes)",
                       FLASH_WALLPAPER_PATH,
                       static_cast<unsigned>(targetW),
                       static_cast<unsigned>(targetH),
-                      static_cast<unsigned>(customBufferSize));
+                      static_cast<unsigned>(packedBytes));
         } else {
             CBD_LOG_W(TAG, "Escritura incompleta en %s", FLASH_WALLPAPER_PATH);
         }

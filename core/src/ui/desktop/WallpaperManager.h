@@ -68,11 +68,9 @@ private:
 
     std::string currentPath;
     bool hasCustomWallpaper;
-    uint8_t* customBuffer;
-    size_t customBufferSize = 0;
+    lv_draw_buf_t* customDrawBuf = nullptr;
     uint32_t customWidth = 0;
     uint32_t customHeight = 0;
-    lv_image_dsc_t customDsc;
     lv_obj_t* m_parent = nullptr;
 };
 
