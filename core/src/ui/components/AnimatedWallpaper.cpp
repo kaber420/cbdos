@@ -155,7 +155,9 @@ void AnimatedWallpaper::timerCallback(lv_timer_t* timer) {
 
     self->m_tick++;
     self->updatePhysics();
-    lv_obj_invalidate(self->m_canvasObj);
+    if (!self->m_activeEffect || !self->m_activeEffect->invalidateDirtyAreas(self->m_canvasObj)) {
+        lv_obj_invalidate(self->m_canvasObj);
+    }
 }
 
 void AnimatedWallpaper::updatePhysics() {

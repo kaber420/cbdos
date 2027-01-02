@@ -16,7 +16,23 @@ void WavesEffect::update(int width, int height, bool isTouchPressed, const lv_po
     (void)touchPoint;
 }
 
+bool WavesEffect::invalidateDirtyAreas(lv_obj_t* canvas) {
+    if (!canvas) return false;
+    int width = lv_obj_get_width(canvas);
+    int height = lv_obj_get_height(canvas);
+    if (width <= 0 || height <= 0) return false;
+
+    int32_t y1 = std::min(static_cast<int32_t>(height * 0.45f) - 70,
+                          static_cast<int32_t>(height * 0.60f) - 90);
+    int32_t y2 = std::max(static_cast<int32_t>(height * 0.45f) + 70,
+                          static_cast<int32_t>(height * 0.60f) + 90);
+
+    wallpaperInvalidateArea(canvas, {0, y1, width - 1, y2});
+    return true;
+}
+
 void WavesEffect::draw(lv_layer_t* layer, int width, int height, uint32_t tick) {
+    const lv_area_t& clip = layer->_clip_area;
     float timeVal = tick * 0.03f;
 
     // Onda 1 (Cyan Neón)
@@ -37,6 +53,7 @@ void WavesEffect::draw(lv_layer_t* layer, int width, int height, uint32_t tick) 
     for (int x = 0; x < width; x += step) {
         int nextX = x + step;
         if (nextX >= width) nextX = width - 1;
+        if (nextX + 4 < clip.x1 || x - 4 > clip.x2) continue;
 
         float y1_curr = (height * 0.45f) + sinf(x * 0.015f + timeVal) * 45.0f + cosf(x * 0.008f - timeVal * 0.5f) * 20.0f;
         float y1_next = (height * 0.45f) + sinf(nextX * 0.015f + timeVal) * 45.0f + cosf(nextX * 0.008f - timeVal * 0.5f) * 20.0f;

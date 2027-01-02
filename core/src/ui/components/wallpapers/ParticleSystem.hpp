@@ -9,6 +9,8 @@ namespace ui {
 struct WallpaperParticle {
     float x;
     float y;
+    float prevX;
+    float prevY;
     float vx;
     float vy;
     float radius;
@@ -26,6 +28,8 @@ inline void initWallpaperParticles(WallpaperParticle* particles, int count, int 
     for (int i = 0; i < count; i++) {
         particles[i].x = static_cast<float>(rand() % w);
         particles[i].y = static_cast<float>(rand() % h);
+        particles[i].prevX = particles[i].x;
+        particles[i].prevY = particles[i].y;
         particles[i].vx = ((rand() % 100) / 100.0f - 0.5f) * 1.0f;
         particles[i].vy = ((rand() % 100) / 100.0f - 0.5f) * 1.0f;
         particles[i].radius = 4.0f + (rand() % 10);
@@ -40,6 +44,8 @@ inline void initWallpaperParticles(WallpaperParticle* particles, int count, int 
  */
 inline void stepWallpaperParticles(WallpaperParticle* particles, int count, int width, int height) {
     for (int i = 0; i < count; i++) {
+        particles[i].prevX = particles[i].x;
+        particles[i].prevY = particles[i].y;
         particles[i].x += particles[i].vx;
         particles[i].y += particles[i].vy;
         particles[i].phase += particles[i].pulseSpeed;
